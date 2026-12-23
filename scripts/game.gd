@@ -8,6 +8,9 @@ const SAVE_PATH := "user://best.cfg"
 const WAKE_TIME := 120.0
 const ROPES := [17.0, 16.0, 15.0, 14.0, 13.2, 12.6]
 const TAU_200 := TAU / 200.0
+## How hard the hull works the water; wake height scales with it
+const WAKE_BOARD := 3.5 ## 1.15 m crests at the rider
+const WAKE_SKI := 1.5
 
 var waves := WaveField.new()
 var rider: Rider
@@ -246,7 +249,7 @@ func _start_ride(new_mode: String) -> void:
 
 func _set_boat(speed: float) -> void:
 	water_speed = speed
-	waves.configure(speed, 0.85 if mode == "slalom" else 1.75)
+	waves.configure(speed, WAKE_SKI if mode == "slalom" else WAKE_BOARD)
 
 
 func _play(new_mode: String) -> void:

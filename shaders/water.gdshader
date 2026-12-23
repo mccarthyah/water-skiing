@@ -50,7 +50,7 @@ void vertex() {
 		grad = vec2(cell(i + 1, j, 0) - cell(i - 1, j, 0), cell(i, j + 1, 0) - cell(i, j - 1, 0));
 		v_foam = cell(i, j, 1);
 		// Lip of steep crests breaks into foam
-		v_foam += smoothstep(0.34, 0.75, length(grad)) * smoothstep(0.12, 0.4, h) * 0.9;
+		v_foam += smoothstep(0.55, 1.5, length(grad)) * smoothstep(0.3, 1.1, h) * 0.95;
 	}
 	vec2 w = vec2(p.x, p.z - travel);
 	float near = 1.0 - smoothstep(40.0, 90.0, length(p.xz));

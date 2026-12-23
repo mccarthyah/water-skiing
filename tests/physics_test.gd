@@ -52,14 +52,14 @@ func _crest(w: WaveField, z: float) -> Vector2:
 func _test_waves() -> void:
 	print("Wave solver")
 	var w := WaveField.new()
-	w.configure(10.0, 1.75)
+	w.configure(10.0, Game.WAKE_BOARD)
 	var t := Time.get_ticks_usec()
 	w.warm_up(120)
 	print("        %.2f ms per full solver step" % ((Time.get_ticks_usec() - t) / 120000.0))
 	var near := _crest(w, 10.0)
 	var far := _crest(w, 18.0)
 	print("        crest 10 m back %s, 18 m back %s (x, height)" % [near, far])
-	check(far.y > 0.35 and far.y < 0.9, "wake crest is rideable at rope length")
+	check(far.y > 0.9 and far.y < 1.4, "wake crest is big but rideable at rope length")
 	check(far.x > near.x + 0.8, "wake spreads in a V behind the boat")
 	var skew := 0.0
 	for i in 100:
@@ -123,7 +123,7 @@ func _test_wakeboard(game: Game) -> void:
 	check(widest > 7.5 and widest < 16.0, "rider can cut out wide of the wake")
 	check(stats.landed >= 12, "jumps get landed")
 	check(stats.crossed >= 4, "wake-to-wake jumps are possible")
-	check(stats.air > 0.9 and stats.air < 2.6, "air time is fun, not orbital (%.2f s)" % stats.air)
+	check(stats.air > 0.9 and stats.air < 2.8, "air time is fun, not orbital (%.2f s)" % stats.air)
 	check(stretch < 1.2, "rope holds")
 	check(game.score > 1500, "tricks score")
 	game.rider.landed.disconnect(on_land)

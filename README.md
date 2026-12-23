@@ -38,7 +38,7 @@ water slope, fin grip across the board, drag, and a stiff rope that can only pul
 
 Good places to start tuning:
 
-- Wake size and boat speed: `Game._set_boat()`
+- Wake size: `Game.WAKE_BOARD` and `Game.WAKE_SKI`; boat speed: `Game._set_boat()`
 - Pop, spin and flip speed, landing tolerance: top of `rider.gd`, `_ride()`
 - Rope lengths: `Game.ROPES`; buoy width and kicker shape: top of `course.gd`
 
