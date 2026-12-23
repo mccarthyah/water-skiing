@@ -1,0 +1,184 @@
+extends SceneTree
+## godot --headless --path . --script res://tests/physics_test.gd
+## Checks the wake, rider dynamics and that both modes can be ridden by a bot.
+
+class RampBot extends Bot:
+	func drive(r: Rider, _course: Course, _slalom: bool, _dt: float) -> void:
+		r.steer = clampf((7.6 - r.pos.x - r.vel.x * 0.3) * 0.6, -1.0, 1.0)
+
+
+const DT := 1.0 / 60.0
+var failures := 0
+
+
+func check(ok: bool, what: String) -> void:
+	print(("  ok    " if ok else "  FAIL  ") + what)
+	if not ok:
+		failures += 1
+
+
+func _initialize() -> void:
+	await process_frame
+	seed(7)
+	_test_waves()
+	var game: Game = load("res://main.tscn").instantiate()
+	game.headless_test = true
+	root.add_child(game)
+	await process_frame
+	game.set_physics_process(false)
+	game.set_process(false)
+	_test_wakeboard(game)
+	_test_slalom(game)
+	_test_kicker(game)
+	_test_failures(game)
+	game.queue_free()
+	await process_frame
+	print("FAILED: %d" % failures if failures else "All tests passed")
+	quit(1 if failures else 0)
+
+
+func _crest(w: WaveField, z: float) -> Vector2:
+	var top := Vector2(0, -9)
+	for i in 100:
+		var x := i * 0.1
+		if x > 1.5 and w.height(x, z) > top.y:
+			top = Vector2(x, w.height(x, z))
+	return top
+
+
+func _test_waves() -> void:
+	print("Wave solver")
+	var w := WaveField.new()
+	w.configure(10.0, 1.75)
+	var t := Time.get_ticks_usec()
+	w.warm_up(120)
+	print("        %.2f ms per full solver step" % ((Time.get_ticks_usec() - t) / 120000.0))
+	var near := _crest(w, 10.0)
+	var far := _crest(w, 18.0)
+	print("        crest 10 m back %s, 18 m back %s (x, height)" % [near, far])
+	check(far.y > 0.35 and far.y < 0.9, "wake crest is rideable at rope length")
+	check(far.x > near.x + 0.8, "wake spreads in a V behind the boat")
+	var skew := 0.0
+	for i in 100:
+		skew = maxf(skew, absf(w.height(i * 0.15, 18.0) - w.height(-i * 0.15, 18.0)))
+	check(skew < 0.03, "wake is symmetric (max skew %.3f)" % skew)
+	w.warm_up(2000)
+	check(absf(_crest(w, 18.0).y - far.y) < 0.05, "wake is steady after 2000 more steps")
+	# A splash in open water must ripple outwards and die away
+	w.configure(10.0, 0.0)
+	w.reset()
+	w.push(0, 0, 3.0, 1.0)
+	w.warm_up(16)
+	var peak := 0.0
+	var total := 0.0
+	for v in w.cur:
+		for k in 4:
+			peak = maxf(peak, absf(v[k]))
+			total += v[k]
+	check(peak > 0.02 and peak < 1.0, "splash makes ripples (peak %.2f m)" % peak)
+	check(absf(total) * 0.25 < 0.6, "splash conserves volume (net %.2f m3)" % (total * 0.25))
+	w.warm_up(100)
+	peak = 0.0
+	for v in w.cur:
+		peak = maxf(peak, absf(v.x) + absf(v.y) + absf(v.z) + absf(v.w))
+	check(peak < 0.01, "ripples leave the window without reflecting")
+
+
+func _test_wakeboard(game: Game) -> void:
+	print("Wakeboard, 120 s with bot")
+	game._start_ride("wake")
+	game.waves.reset()
+	game.waves.warm_up(90)
+	game.phase = Game.Phase.PLAYING
+	var stats := {"landed": 0, "falls": 0, "air": 0.0, "peak": 0.0, "crossed": 0}
+	var reasons := {}
+	var on_land := func(i: Dictionary) -> void:
+		stats.landed += 1
+		stats.air = maxf(stats.air, i.air)
+		stats.peak = maxf(stats.peak, i.peak)
+		stats.crossed += int(i.crossed)
+	var on_fall := func(r: String) -> void:
+		stats.falls += 1
+		reasons[r] = reasons.get(r, 0) + 1
+	game.rider.landed.connect(on_land)
+	game.rider.wiped_out.connect(on_fall)
+	var widest := 0.0
+	var fastest := 0.0
+	var stretch := 0.0
+	var finite := true
+	for n in 60 * 118:
+		_tick(game, "wake")
+		var r := game.rider
+		finite = finite and r.pos.is_finite() and r.vel.is_finite()
+		if r.state != Rider.State.FALLEN:
+			widest = maxf(widest, absf(r.pos.x))
+			fastest = maxf(fastest, absf(r.vel.x))
+			stretch = maxf(stretch, r.anchor.distance_to(r.pos + Vector3.UP) - r.rope_length)
+	print("        ", stats, " ", reasons, " score ", game.score)
+	print("        widest %.1f m, fastest cut %.1f m/s, rope stretch %.2f m" % [widest, fastest, stretch])
+	check(finite, "state stays finite")
+	check(widest > 7.5 and widest < 16.0, "rider can cut out wide of the wake")
+	check(stats.landed >= 12, "jumps get landed")
+	check(stats.crossed >= 4, "wake-to-wake jumps are possible")
+	check(stats.air > 0.9 and stats.air < 2.6, "air time is fun, not orbital (%.2f s)" % stats.air)
+	check(stretch < 1.2, "rope holds")
+	check(game.score > 1500, "tricks score")
+	game.rider.landed.disconnect(on_land)
+	game.rider.wiped_out.disconnect(on_fall)
+
+
+func _test_slalom(game: Game) -> void:
+	print("Slalom with bot")
+	game._start_ride("slalom")
+	game.waves.reset()
+	game.waves.warm_up(90)
+	game.phase = Game.Phase.PLAYING
+	var n := 0
+	while game.phase == Game.Phase.PLAYING and n < 60 * 200:
+		_tick(game, "slalom")
+		n += 1
+	print("        %d buoys, %d passes, %d lives left after %.0f s" % [game.buoys, game.level, game.lives, n * DT])
+	check(game.buoys >= 18, "at least three passes can be cleared")
+
+
+func _test_kicker(game: Game) -> void:
+	print("Kicker ramp")
+	game._start_ride("wake")
+	game.phase = Game.Phase.PLAYING
+	game.bot_override = true
+	game.bot = RampBot.new()
+	game.course.items.clear()
+	game.course._add("ramp", 7.4, -60.0, Node3D.new())
+	var got := []
+	var on_land := func(i: Dictionary) -> void: got.append(i)
+	game.rider.landed.connect(on_land)
+	for n in 60 * 11:
+		game._physics_process(DT)
+	game.rider.landed.disconnect(on_land)
+	var best := {}
+	for i: Dictionary in got:
+		if i.ramp:
+			best = i
+	check(not best.is_empty(), "rider launches off the kicker and lands")
+	if not best.is_empty():
+		print("        air %.2f s, height %.1f m" % [best.air, best.peak])
+		check(best.air > 0.8 and best.air < 2.6, "kicker air time is sensible")
+
+
+func _test_failures(game: Game) -> void:
+	print("Wipeout and respawn")
+	game._start_ride("wake")
+	game.phase = Game.Phase.PLAYING
+	game.bot_override = false
+	game.rider.wipe_out("TEST")
+	for n in 60 * 4:
+		game.rider.steer = 0.0
+		game._physics_process(DT)
+	check(game.rider.state == Rider.State.RIDING, "rider is back up after a fall")
+	check(absf(game.rider.pos.x) < 2.0, "rider restarts behind the boat")
+
+
+func _tick(game: Game, mode: String) -> void:
+	game.bot_override = true
+	game._physics_process(DT)
+	assert(game.mode == mode)

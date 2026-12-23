@@ -1,0 +1,622 @@
+class_name Game
+extends Node3D
+## Ties the simulation, rider, course and interface together and keeps score.
+
+enum Phase { MENU, PLAYING, PAUSED, OVER }
+
+const SAVE_PATH := "user://best.cfg"
+const WAKE_TIME := 120.0
+const ROPES := [17.0, 16.0, 15.0, 14.0, 13.2, 12.6]
+const TAU_200 := TAU / 200.0
+
+var waves := WaveField.new()
+var rider: Rider
+var course: Course
+var hud: Hud
+var sfx: Sfx
+var water: Water
+var boat: Boat
+var scenery: Scenery
+var bot := Bot.new()
+
+var phase := Phase.MENU
+var mode := "wake"
+var water_speed := 10.0
+var travel := 0.0
+var distance := 0.0
+var clock := 0.0
+var score := 0
+var combo := 1
+var combo_left := 0.0
+var time_left := WAKE_TIME
+var lives := 3
+var buoys := 0
+var level := 0
+var best := {"wake": 0, "slalom": 0, "free": 0}
+var headless_test := false ## set by tests: no auto-pause or resolution changes
+var bot_override := false ## let the autopilot ride a scored run
+
+var _camera: Camera3D
+var _rope: MeshInstance3D
+var _rope_mesh := ImmediateMesh.new()
+var _spray: Array[CPUParticles3D] = []
+var _burst: Array[CPUParticles3D] = []
+var _burst_i := 0
+var _cam_pos := Vector3(0, 3.6, 25)
+var _cam_look := Vector3(0, 1, 0)
+var _shake := 0.0
+var _slow_for := 0.0
+var _respawn_in := -1.0
+var _menu_t := 0.0
+var _finish_in := -1.0
+
+
+func _ready() -> void:
+	randomize()
+	_load()
+	_build_world()
+	_start_ride("wake")
+	waves.warm_up(90)
+	phase = Phase.MENU
+	hud.show_menu(best)
+	_debug_start()
+
+
+## Debug shortcuts, e.g. ?mode=slalom&bot=1&skip=20 (seconds to fast-forward).
+func _debug_start() -> void:
+	if not OS.has_feature("web") or not str(JavaScriptBridge.eval("location.search")).contains("mode="):
+		return
+	var arg := func(key: String) -> String:
+		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s')||''" % key))
+	if not best.has(arg.call("mode")):
+		return
+	_play(arg.call("mode"))
+	bot_override = arg.call("bot") == "1"
+	var ticks := int(clampf(float(arg.call("skip")), 0.0, 130.0) * 60.0)
+	var began := Time.get_ticks_usec()
+	for i in ticks:
+		_physics_process(1.0 / 60.0)
+	if ticks > 0:
+		print("Simulation: %.2f ms per tick" % ((Time.get_ticks_usec() - began) / 1000.0 / ticks))
+
+
+func _build_world() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = preload("res://shaders/sky.gdshader")
+	sky.sky_material = sm
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	scenery = Scenery.new()
+	add_child(scenery)
+	water = Water.new()
+	add_child(water)
+	water.setup(waves)
+	boat = Boat.new()
+	add_child(boat)
+	course = Course.new()
+	add_child(course)
+	rider = Rider.new()
+	rider.game = self
+	add_child(rider)
+	_rope = MeshInstance3D.new()
+	_rope.mesh = _rope_mesh
+	_rope.custom_aabb = AABB(Vector3(-20, -2, -2), Vector3(40, 10, 40))
+	_rope.material_override = Toon.mat(Color("ff9f43"), false)
+	add_child(_rope)
+	_camera = Camera3D.new()
+	_camera.fov = 58.0
+	_camera.far = 900.0
+	add_child(_camera)
+	_camera.make_current()
+
+	for i in 2:
+		_spray.append(_particles(46, 0.75, false))
+	for i in 2: # bow spray
+		var p := _particles(26, 0.5, false)
+		p.position = Vector3(-1.05 if i == 0 else 1.05, 0.15, -1.6)
+		p.direction = Vector3(-0.8 if i == 0 else 0.8, 0.42, 0.6)
+		p.initial_velocity_min = 3.0
+		p.initial_velocity_max = 5.0
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.1
+		p.emitting = true
+		_spray.append(p)
+	for i in 3:
+		_burst.append(_particles(40, 0.95, true))
+
+	sfx = Sfx.new()
+	add_child(sfx)
+	hud = Hud.new()
+	add_child(hud)
+	hud.play_pressed.connect(_play)
+	hud.pause_pressed.connect(_pause)
+	hud.quit_pressed.connect(_to_menu)
+	hud.mute_pressed.connect(func() -> void:
+		sfx.muted = not sfx.muted
+		hud.set_muted(sfx.muted))
+	rider.launched.connect(func() -> void:
+		if phase == Phase.PLAYING:
+			sfx.shot("pop", -10.0))
+	rider.landed.connect(_on_landed)
+	rider.wiped_out.connect(_on_wipeout)
+	course.buoy_passed.connect(_on_buoy)
+	course.pass_finished.connect(_on_pass_finished)
+	course.star_taken.connect(_on_star)
+
+
+func _particles(count: int, life: float, one_shot: bool) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var m := Toon.ball(0.13)
+	m.radial_segments = 6
+	m.rings = 3
+	p.mesh = m
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.vertex_color_use_as_albedo = true
+	p.material_override = sm
+	p.amount = count
+	p.lifetime = life
+	p.one_shot = one_shot
+	p.explosiveness = 0.95 if one_shot else 0.0
+	p.emitting = false
+	p.local_coords = false
+	p.gravity = Vector3(0, -9.8, 0)
+	p.spread = 22.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.7
+	var c := Curve.new()
+	c.add_point(Vector2(0, 1))
+	c.add_point(Vector2(0.6, 0.8))
+	c.add_point(Vector2(1, 0))
+	p.scale_amount_curve = c
+	var g := Gradient.new()
+	g.set_color(0, Color.WHITE)
+	g.set_color(1, Color("bdeffa"))
+	p.color_ramp = g
+	add_child(p)
+	return p
+
+
+# --- Shared surface queries ---------------------------------------------------
+
+## Wind chop, identical to chop() in water.gdshader.
+func chop(x: float, z: float) -> float:
+	var w := z - travel
+	return 0.045 * sin(TAU_200 * (9.0 * x + 14.0 * w) + clock * 1.6) \
+		+ 0.035 * sin(TAU_200 * (-17.0 * x + 21.0 * w) + clock * 2.1) \
+		+ 0.02 * sin(TAU_200 * (31.0 * x + 40.0 * w) + clock * 3.0)
+
+
+func surface(x: float, z: float) -> float:
+	return waves.height(x, z) + chop(x, z)
+
+
+func ramp_at(x: float, z: float) -> float:
+	return course.ramp_height(x, z)
+
+
+func splash(at: Vector3, strength: float) -> void:
+	waves.push(at.x, at.z, 2.6 * strength, 1.0)
+	waves.add_foam(at.x, at.z, 1.15, 0.7 + strength)
+	var p := _burst[_burst_i]
+	_burst_i = (_burst_i + 1) % _burst.size()
+	p.position = Vector3(at.x, at.y + 0.1, at.z)
+	p.direction = Vector3(0, 1, 0.9)
+	p.spread = 48.0
+	p.initial_velocity_min = 2.0 + 2.0 * strength
+	p.initial_velocity_max = 4.5 + 5.5 * strength
+	p.restart()
+	if strength > 0.5:
+		_shake = maxf(_shake, strength * 0.3)
+	if phase == Phase.PLAYING:
+		sfx.shot("splash", lerpf(-20.0, -5.0, strength), randf_range(0.85, 1.15))
+
+
+# --- Flow ---------------------------------------------------------------------
+
+func _start_ride(new_mode: String) -> void:
+	mode = new_mode
+	score = 0
+	combo = 1
+	combo_left = 0.0
+	time_left = WAKE_TIME
+	lives = 3
+	buoys = 0
+	level = 0
+	distance = 0.0
+	_respawn_in = -1.0
+	_finish_in = -1.0
+	bot = Bot.new()
+	var skis := mode == "slalom"
+	_set_boat(13.0 if skis else 10.0)
+	rider.setup(skis, ROPES[0] if skis else 18.5)
+	course.start("slalom" if skis else "wake")
+	if skis:
+		_next_pass(110.0)
+
+
+func _set_boat(speed: float) -> void:
+	water_speed = speed
+	waves.configure(speed, 0.85 if mode == "slalom" else 1.75)
+
+
+func _play(new_mode: String) -> void:
+	sfx.start_loops()
+	sfx.shot("click")
+	_go_fullscreen()
+	_start_ride(new_mode)
+	waves.reset()
+	waves.warm_up(90)
+	phase = Phase.PLAYING
+	hud.show_play()
+	hud.toast("HIT IT!", {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Take it easy"}[mode], Hud.SUN)
+
+
+func _pause() -> void:
+	if phase != Phase.PLAYING:
+		return
+	phase = Phase.PAUSED
+	sfx.quiet()
+	hud.show_panel("PAUSED", "Score  %d" % score, "KEEP RIDING", _resume)
+
+
+func _resume() -> void:
+	phase = Phase.PLAYING
+	hud.show_play()
+
+
+func _to_menu() -> void:
+	phase = Phase.MENU
+	sfx.quiet()
+	sfx.shot("click")
+	_start_ride("wake")
+	hud.show_menu(best)
+
+
+func _game_over() -> void:
+	phase = Phase.OVER
+	sfx.quiet()
+	var record: bool = score > best[mode]
+	if record:
+		best[mode] = score
+		_save()
+	sfx.shot("big" if record else "good")
+	var body := "Score  %d\nBest  %d" % [score, best[mode]]
+	if mode == "slalom":
+		body = "%d buoys, rope down to %.1f m\n%s" % [buoys, rider.rope_length, body]
+	hud.show_panel("NEW BEST!" if record and score > 0 else "NICE RIDE!", body, "RIDE AGAIN", _play.bind(mode))
+
+
+## Phones: fullscreen and landscape lock where the browser allows it.
+func _go_fullscreen() -> void:
+	if OS.has_feature("web") and hud.touch.used:
+		JavaScriptBridge.eval("""(async()=>{try{const e=document.documentElement;
+			if(!document.fullscreenElement&&e.requestFullscreen)await e.requestFullscreen({navigationUI:'hide'});
+			if(screen.orientation&&screen.orientation.lock)await screen.orientation.lock('landscape');}catch(_){}})()""")
+
+
+func _next_pass(lead: float) -> void:
+	rider.rope_length = ROPES[mini(level, ROPES.size() - 1)]
+	course.start_pass(maxf(3.5 - level * 0.12, 2.8), water_speed, lead)
+
+
+# --- Events -------------------------------------------------------------------
+
+func _bump_combo() -> void:
+	combo = mini(combo + 1, 5)
+	combo_left = 7.0
+
+
+func _on_landed(info: Dictionary) -> void:
+	if phase != Phase.PLAYING:
+		return
+	var points := 0.0
+	var parts: Array[String] = []
+	var spins := absi(info.spin)
+	var flips := absi(info.flips)
+	if flips > 0:
+		points += 350.0 * flips * flips
+		parts.append(["", "", "DOUBLE ", "TRIPLE "][mini(flips, 3)] + ("BACKFLIP" if info.flips > 0 else "FRONTFLIP"))
+	if spins >= 180:
+		points += spins * 0.9 * (1.0 + spins / 720.0)
+		parts.append(str(spins))
+	if info.grab > 0.3:
+		points += 120.0 * info.grab + 60.0
+		parts.append("GRAB")
+	if info.crossed:
+		points += 150.0
+		if parts.is_empty():
+			parts.append("WAKE TO WAKE")
+	elif info.ramp and parts.is_empty():
+		parts.append("KICKER")
+	if info.ramp:
+		points += 100.0
+	if parts.is_empty():
+		if info.air < 0.75:
+			return
+		parts.append("BIG AIR" if info.peak > 2.0 else "AIR")
+	points += info.air * 60.0
+	if info.clean:
+		points *= 1.25
+	var gained := int(points / 10.0) * 10 * combo
+	score += gained
+	hud.toast(" ".join(parts), "%s+%d" % ["CLEAN  " if info.clean else "", gained], Color.WHITE if gained < 600 else Hud.SUN)
+	sfx.shot("big" if gained >= 600 else "good", -8.0)
+	_bump_combo()
+
+
+func _on_wipeout(reason: String) -> void:
+	_respawn_in = 1.9
+	if phase != Phase.PLAYING:
+		return
+	combo = 1
+	combo_left = 0.0
+	hud.toast("WIPEOUT!", reason, Hud.CORAL)
+	sfx.shot("miss", -8.0)
+	if mode == "slalom":
+		_lose_life()
+
+
+func _on_star(at: Vector3) -> void:
+	if phase != Phase.PLAYING:
+		return
+	score += 50 * combo
+	combo_left = maxf(combo_left, 3.0)
+	sfx.shot("star", -9.0, 1.0 + combo * 0.04)
+	var p := _burst[_burst_i]
+	_burst_i = (_burst_i + 1) % _burst.size()
+	p.position = at
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = 2.0
+	p.initial_velocity_max = 4.0
+	p.restart()
+
+
+func _on_buoy(cleared: bool) -> void:
+	if phase != Phase.PLAYING:
+		return
+	if cleared:
+		buoys += 1
+		score += 100 * combo
+		_bump_combo()
+		sfx.shot("star", -8.0, 0.8 + combo * 0.05)
+		hud.toast("BUOY %d" % buoys, "", Color.WHITE)
+	elif rider.state != Rider.State.FALLEN and _respawn_in < 0.0:
+		combo = 1
+		sfx.shot("miss", -8.0)
+		hud.toast("MISSED!", "Go wider next time", Hud.CORAL)
+		_lose_life()
+
+
+func _on_pass_finished() -> void:
+	if phase == Phase.PLAYING and lives > 0:
+		level += 1
+		score += 500
+		_set_boat(minf(13.0 + level * 0.4, 16.0))
+		hud.toast("PASS COMPLETE!", "Shorter rope: %.1f m   +500" % ROPES[mini(level, ROPES.size() - 1)], Hud.SUN)
+		sfx.shot("big", -8.0)
+	if mode == "slalom":
+		_next_pass(125.0)
+
+
+func _lose_life() -> void:
+	lives -= 1
+	if lives <= 0:
+		_finish_in = 1.5
+
+
+# --- Per-frame ----------------------------------------------------------------
+
+func _physics_process(dt: float) -> void:
+	if phase == Phase.PAUSED or (hud.portrait() and phase == Phase.PLAYING):
+		return
+	var playing := phase == Phase.PLAYING
+	if playing and not bot_override:
+		_read_input()
+	else:
+		bot.drive(rider, course, mode == "slalom", dt)
+	clock = fposmod(clock + dt, TAU * 10.0)
+	distance += water_speed * dt
+	travel = fposmod(travel + water_speed * dt, 200.0)
+	waves.advance(dt)
+	rider.step(dt)
+	course.advance(dt, water_speed, distance, rider)
+	scenery.advance(dt, water_speed)
+	_disturb_water()
+
+	if _respawn_in > 0.0:
+		_respawn_in -= dt
+		if _respawn_in <= 0.0:
+			_respawn_in = -1.0
+			rider.respawn()
+	if not playing:
+		return
+	if combo_left > 0.0:
+		combo_left -= dt
+		if combo_left <= 0.0:
+			combo = 1
+	if mode == "wake" and _finish_in < 0.0:
+		time_left -= dt
+		if time_left <= 0.0:
+			time_left = 0.0
+			_finish_in = 1.2
+			hud.toast("TIME!", "", Hud.SUN)
+	if _finish_in > 0.0:
+		_finish_in -= dt
+		if _finish_in <= 0.0:
+			_finish_in = -1.0
+			_game_over()
+
+
+func _read_input() -> void:
+	var t := hud.touch
+	var x := Input.get_axis("ui_left", "ui_right")
+	if Input.is_physical_key_pressed(KEY_A): x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D): x += 1.0
+	var y := Input.get_axis("ui_up", "ui_down")
+	if Input.is_physical_key_pressed(KEY_W): y -= 1.0
+	if Input.is_physical_key_pressed(KEY_S): y += 1.0
+	rider.steer = clampf(x + t.stick.x, -1.0, 1.0)
+	rider.pitch_in = clampf(y + t.stick.y, -1.0, 1.0)
+	# A thumb steering hard sideways should not also flip
+	if absf(rider.pitch_in) < absf(rider.steer) * 0.9:
+		rider.pitch_in = 0.0
+	# Stick down (positive) leans back: rotation about +x lifts the nose, a backflip
+	rider.crouch_in = Input.is_physical_key_pressed(KEY_SPACE) or t.jump
+	rider.grab_in = Input.is_physical_key_pressed(KEY_SHIFT) or t.grab
+	t.set_flying(rider.state == Rider.State.FLYING and rider.tricking)
+
+
+func _disturb_water() -> void:
+	if not waves.stepped:
+		return
+	if rider.state == Rider.State.RIDING and not rider.on_ramp:
+		waves.push(rider.pos.x, rider.pos.z + 0.3, 0.35 + rider.spray * 1.1, 0.75)
+		waves.add_foam(rider.pos.x, rider.pos.z + 0.5, 0.42 + rider.spray * 0.7, 0.45 + rider.spray * 0.35)
+	elif rider.state == Rider.State.FALLEN and rider.pos.y < 0.4:
+		waves.add_foam(rider.pos.x, rider.pos.z, 0.7, 0.8)
+
+
+func _process(dt: float) -> void:
+	if phase == Phase.PAUSED:
+		return
+	var shadow := Vector4(rider.pos.x, rider.pos.z, 0.75, 0.0)
+	var lift := rider.pos.y - surface(rider.pos.x, rider.pos.z)
+	if rider.state == Rider.State.FLYING:
+		shadow.z = 0.7 + clampf(lift * 0.12, 0.0, 0.4)
+		shadow.w = 0.75
+	elif rider.state == Rider.State.RIDING:
+		shadow.w = 0.4
+	water.sync(waves, travel, clock, shadow)
+	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
+	_draw_rope()
+	_drive_spray()
+	_move_camera(dt)
+	if phase == Phase.PLAYING:
+		sfx.loops(water_speed / 10.0 + rider.tension / 9000.0, rider.spray if rider.state == Rider.State.RIDING else 0.0)
+		var info := ""
+		match mode:
+			"wake": info = "%d:%02d" % [int(time_left) / 60, int(time_left) % 60]
+			"slalom": info = "Lives %d    Rope %.1f m    %d km/h" % [maxi(lives, 0), rider.rope_length, roundi(water_speed * 3.6)]
+			"free": info = "%.1f km" % (distance / 1000.0)
+		hud.set_stats(score, info, combo)
+		var tip := ""
+		if distance < 260.0 and not hud.touch.used:
+			tip = "Arrows to carve. Hold Space, release to jump." if mode != "slalom" else "Arrows to carve. Pass outside each buoy with an arrow."
+		hud.hint(tip)
+	_tune_resolution(dt)
+
+
+func _draw_rope() -> void:
+	_rope_mesh.clear_surfaces()
+	var a := rider.anchor + Vector3(0, boat.position.y, 0)
+	var b := rider.handle_point()
+	if rider.state == Rider.State.FALLEN:
+		# Loose handle skips along behind the boat
+		var z := minf(rider.rope_length, 14.0 + rider.fallen_for * 4.0)
+		b = Vector3(sin(clock * 3.0) * 0.5, surface(0, z) + 0.12, z)
+	var slack := clampf(1.0 - rider.tension / 250.0, 0.0, 1.0)
+	var sag := 0.12 + slack * 0.7
+	_rope_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in 17:
+		var t := i / 16.0
+		var p := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
+		var side := (b - a).cross(_camera.global_position - p).normalized() * lerpf(0.03, 0.018, t)
+		_rope_mesh.surface_set_color(Color.WHITE)
+		_rope_mesh.surface_set_normal(Vector3(-0.4, 0.8, 0.4))
+		_rope_mesh.surface_add_vertex(p - side)
+		_rope_mesh.surface_set_color(Color.WHITE)
+		_rope_mesh.surface_set_normal(Vector3(-0.4, 0.8, 0.4))
+		_rope_mesh.surface_add_vertex(p + side)
+	_rope_mesh.surface_end()
+
+
+func _drive_spray() -> void:
+	var on := rider.state == Rider.State.RIDING and not rider.on_ramp
+	for i in 2:
+		var p := _spray[i]
+		# Main fan leaves the loaded rail; a thin one trails the tail
+		p.emitting = on and (rider.spray > 0.14 if i == 0 else true)
+		p.position = rider.pos + Vector3(0, 0.05, 0.2 + i * 0.4)
+		if i == 0:
+			var s := signf(rider.edge)
+			p.direction = Vector3(s * 0.75, 0.5 + 0.3 * rider.spray, 0.9)
+			p.initial_velocity_min = 3.0 + rider.spray * 3.0
+			p.initial_velocity_max = 5.0 + rider.spray * 6.0
+		else:
+			p.direction = Vector3(0, 0.4, 1)
+			p.initial_velocity_min = 2.0
+			p.initial_velocity_max = 4.0
+			p.scale_amount_max = 0.8
+
+
+func _move_camera(dt: float) -> void:
+	var r := rider.pos
+	var want: Vector3
+	var look: Vector3
+	if phase == Phase.MENU:
+		_menu_t += dt
+		var a := sin(_menu_t * 0.12) * 0.55 + 0.5
+		want = Vector3(sin(a) * 15.0, 4.2, 14.0 + cos(a) * 15.0)
+		look = Vector3(r.x * 0.25, 2.3, 9.0)
+	else:
+		var z := minf(r.z, 24.0)
+		var up := maxf(r.y, 0.0)
+		want = Vector3(r.x * 0.86, 2.9 + up * 0.55, z + 6.4 + up * 0.35)
+		look = Vector3(r.x * 0.62, 1.15 + up * 0.5, z - 9.0)
+	var k := 1.0 - exp(-7.0 * dt)
+	_cam_pos = _cam_pos.lerp(want, k)
+	_cam_look = _cam_look.lerp(look, k)
+	_shake = maxf(_shake - dt * 0.7, 0.0)
+	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.3
+	_cam_pos.y = maxf(_cam_pos.y, surface(_cam_pos.x, _cam_pos.z) + 0.8)
+	_camera.look_at_from_position(_cam_pos + jitter, _cam_look, Vector3.UP)
+	_camera.fov = lerpf(_camera.fov, 58.0 + clampf(absf(rider.vel.x) * 0.7, 0.0, 9.0), k * 0.4)
+
+
+## Drops 3D resolution on devices that cannot hold the frame rate.
+func _tune_resolution(dt: float) -> void:
+	if headless_test:
+		return
+	_slow_for = _slow_for + dt if Engine.get_frames_per_second() < 48.0 else maxf(_slow_for - dt, 0.0)
+	var vp := get_viewport()
+	if _slow_for > 2.0 and vp.scaling_3d_scale > 0.5:
+		vp.scaling_3d_scale = maxf(vp.scaling_3d_scale - 0.15, 0.5)
+		_slow_for = 0.0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_P, KEY_ESCAPE]:
+		if phase == Phase.PLAYING:
+			_pause()
+		elif phase == Phase.PAUSED:
+			_resume()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not headless_test and hud:
+		_pause()
+
+
+func _load() -> void:
+	var c := ConfigFile.new()
+	if c.load(SAVE_PATH) == OK:
+		for m: String in best:
+			best[m] = int(c.get_value("best", m, 0))
+
+
+func _save() -> void:
+	var c := ConfigFile.new()
+	for m: String in best:
+		c.set_value("best", m, best[m])
+	c.save(SAVE_PATH)

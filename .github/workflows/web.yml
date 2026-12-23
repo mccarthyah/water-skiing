@@ -1,0 +1,78 @@
+name: Web build
+
+# Tests and exports every pull request; publishes to GitHub Pages from main.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT: Godot_v4.8-stable_linux.x86_64
+  GODOT_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+
+jobs:
+  build:
+    name: Test and export
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot 4.8
+        run: |
+          curl -L --fail --retry 3 -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$GODOT.zip"
+          echo "$GODOT_SHA256  /tmp/godot.zip" | sha256sum -c
+          unzip -q /tmp/godot.zip -d /tmp
+          sudo mv "/tmp/$GODOT" /usr/local/bin/godot
+
+      - name: Verify web template
+        working-directory: tools/godot
+        run: sha256sum -c SHA256SUMS
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Physics tests
+        run: |
+          set -o pipefail
+          godot --headless --path . --script res://tests/physics_test.gd 2>&1 | tee /tmp/test.log
+          ! grep -q "SCRIPT ERROR" /tmp/test.log
+          grep -q "All tests passed" /tmp/test.log
+
+      - name: Export
+        run: |
+          set -o pipefail
+          mkdir -p build/web
+          godot --headless --path . --export-release Web 2>&1 | tee /tmp/export.log
+          ! grep -q "SCRIPT ERROR" /tmp/export.log
+          for f in index.html index.js index.wasm index.pck; do test -s "build/web/$f"; done
+          grep -aq "main.tscn" build/web/index.pck
+          du -sh build/web
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    name: Publish to Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

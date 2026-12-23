@@ -1,1 +1,57 @@
-# water-skiing
+# Wake Riders
+
+Cartoon water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in
+the browser on phones (landscape) and desktop.
+
+**Play:** https://mccarthyah.github.io/water-skiing/ (published from `main`)
+
+| Mode | Goal |
+| --- | --- |
+| Wakeboard | Two minutes of tricks, stars and kickers. Landing tricks builds a multiplier. |
+| Water Ski | Pass outside each buoy. Every full pass shortens the rope and speeds up the boat. Three lives. |
+| Free Ride | Wakeboarding with no clock. |
+
+## Controls
+
+| | Touch | Keyboard |
+| --- | --- | --- |
+| Carve | Left thumb stick | Arrows or A / D |
+| Jump | Hold JUMP to load, release to pop | Space |
+| Spin / flip (after a jump or kicker) | Stick sideways / up and down | Arrows or WASD |
+| Grab | Hold GRAB in the air | Shift |
+| Pause | II button | P or Esc |
+
+Let go of the stick before landing and the rider lines up the board.
+
+## How the water works
+
+`scripts/wave_field.gd` solves a linear dispersive (Boussinesq-type) wave
+equation on an 80 x 72 grid that travels with the boat. The hull is a pressure
+footprint; the V-shaped wake comes out of the solver. The rider and board push
+back on the same water. The rider's lift, the wake ramps and the water shader all
+read this one height field, so what you see is what you ride. It is a height
+field, so waves cannot curl over; spray and breaking foam are effects on top.
+
+The rider (`scripts/rider.gd`) is a point mass with hull lift along the local
+water slope, fin grip across the board, drag, and a stiff rope that can only pull.
+
+Good places to start tuning:
+
+- Wake size and boat speed: `Game._set_boat()`
+- Pop, spin and flip speed, landing tolerance: top of `rider.gd`, `_ride()`
+- Rope lengths: `Game.ROPES`; buoy width and kicker shape: top of `course.gd`
+
+## Develop
+
+Open the folder in Godot 4.8, or from a shell:
+
+    godot --headless --path . --import
+    godot --headless --path . --script res://tests/physics_test.gd
+    mkdir -p build/web && godot --headless --path . --export-release Web
+
+`tools/godot/web_nothreads_release.zip` is the single-threaded 4.8 web template
+the export uses. Single-threaded matters: GitHub Pages cannot send the headers
+that threaded builds need.
+
+Debug links: `?mode=wake|slalom|free`, plus `&bot=1` for autopilot and
+`&skip=20` to fast-forward 20 seconds.
