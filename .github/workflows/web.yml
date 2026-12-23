@@ -1,10 +1,12 @@
 name: Web build
 
-# Tests and exports every pull request; publishes to GitHub Pages from main.
+# Tests and exports every pull request. Pushes to main and arena/** also publish
+# to GitHub Pages; the github-pages environment must allow the branch. There is
+# one site, so the most recent push wins.
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'arena/**']
   pull_request:
   workflow_dispatch:
 
@@ -62,7 +64,7 @@ jobs:
   deploy:
     name: Publish to Pages
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     concurrency:
       group: pages

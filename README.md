@@ -3,7 +3,8 @@
 Cartoon water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in
 the browser on phones (landscape) and desktop.
 
-**Play:** https://mccarthyah.github.io/water-skiing/ (published from `main`)
+**Play:** https://mccarthyah.github.io/water-skiing/ (published on every push to
+`main` or an `arena/**` branch; the latest push wins)
 
 | Mode | Goal |
 | --- | --- |
