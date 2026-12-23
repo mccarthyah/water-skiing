@@ -4,7 +4,9 @@ extends SceneTree
 
 class RampBot extends Bot:
 	func drive(r: Rider, _course: Course, _slalom: bool, _dt: float) -> void:
-		r.steer = clampf((7.6 - r.pos.x - r.vel.x * 0.3) * 0.6, -1.0, 1.0)
+		# Hands off in the air: holding the stick there is a spin
+		var aim := clampf((7.6 - r.pos.x - r.vel.x * 0.3) * 0.6, -1.0, 1.0)
+		r.steer = 0.0 if r.state == Rider.State.FLYING and r.tricking else aim
 
 
 const DT := 1.0 / 60.0
@@ -27,6 +29,7 @@ func _initialize() -> void:
 	await process_frame
 	game.set_physics_process(false)
 	game.set_process(false)
+	seed(7) # after Game._ready, which randomizes
 	_test_wakeboard(game)
 	_test_slalom(game)
 	_test_kicker(game)
@@ -142,27 +145,25 @@ func _test_slalom(game: Game) -> void:
 
 
 func _test_kicker(game: Game) -> void:
-	print("Kicker ramp")
-	game._start_ride("wake")
-	game.phase = Game.Phase.PLAYING
+	print("Kicker ramp, 40 different water states")
 	game.bot_override = true
-	game.bot = RampBot.new()
-	game.course.items.clear()
-	game.course._add("ramp", 7.4, -60.0, Node3D.new())
-	var got := []
-	var on_land := func(i: Dictionary) -> void: got.append(i)
-	game.rider.landed.connect(on_land)
-	for n in 60 * 11:
-		game._physics_process(DT)
-	game.rider.landed.disconnect(on_land)
-	var best := {}
-	for i: Dictionary in got:
+	var jumps: Array[Dictionary] = []
+	var on_land := func(i: Dictionary) -> void:
 		if i.ramp:
-			best = i
-	check(not best.is_empty(), "rider launches off the kicker and lands")
-	if not best.is_empty():
-		print("        air %.2f s, height %.1f m" % [best.air, best.peak])
-		check(best.air > 0.8 and best.air < 2.6, "kicker air time is sensible")
+			jumps.append(i)
+	game.rider.landed.connect(on_land)
+	for run in 40:
+		game._start_ride("wake")
+		game.phase = Game.Phase.PLAYING
+		game.bot = RampBot.new()
+		game.clock = run * TAU / 4.0
+		game.course._add("ramp", 7.4, -60.0, Node3D.new())
+		for n in 60 * 10:
+			game._physics_process(DT)
+	game.rider.landed.disconnect(on_land)
+	check(jumps.size() == 40, "every launch off the kicker is landed (%d/40)" % jumps.size())
+	var sane := jumps.all(func(i: Dictionary) -> bool: return i.air > 0.8 and i.air < 2.6)
+	check(sane, "kicker air time is sensible")
 
 
 func _test_failures(game: Game) -> void:
