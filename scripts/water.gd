@@ -1,7 +1,7 @@
 class_name Water
 extends MeshInstance3D
-## Draws the WaveField: one mesh vertex per solver cell, plus a skirt that
-## stretches to the horizon.
+## Draws the WaveField with half-cell spacing across the wake and a skirt
+## that stretches to the horizon.
 
 enum Style { CARTOON, CEL_SHADED, REALISTIC, BIOLUMINESCENT }
 const LABELS := ["CARTOON", "CEL-SHADED", "REALISTIC", "BIOLUMINESCENT"]
@@ -9,6 +9,7 @@ const OPAQUE := preload("res://shaders/water.gdshader")
 const REFRACTIVE := preload("res://shaders/water_refractive.gdshader")
 
 var spray := SpraySheet.new()
+var turbulence: ImageTexture
 var _mat := ShaderMaterial.new()
 var _tex: Array[ImageTexture] = []
 var _sun := Vector3(-0.52, 0.62, -0.58).normalized()
@@ -22,7 +23,10 @@ var _mirror: Camera3D
 func setup(waves: WaveField) -> void:
 	var xs := PackedFloat32Array([-600, -250, -110, -60, -36, -25, -21])
 	for i in WaveField.COLS:
-		xs.append(WaveField.X0 + i * WaveField.DX)
+		var x := WaveField.X0 + i * WaveField.DX
+		xs.append(x)
+		if x >= -9.25 and x < 9.25:
+			xs.append(x + WaveField.DX * 0.5)
 	xs.append_array(PackedFloat32Array([21, 25, 36, 60, 110, 250, 600]))
 	var zs := PackedFloat32Array([-700, -350, -180, -100, -60, -38, -25, -16, -10.5, -7.5])
 	for j in WaveField.ROWS:
@@ -68,9 +72,9 @@ func setup(waves: WaveField) -> void:
 	noise.fractal_octaves = 4
 	img = noise.get_seamless_image(256, 256)
 	img.generate_mipmaps()
-	var mist := ImageTexture.create_from_image(img)
-	_mat.set_shader_parameter("turbulence", mist)
-	spray.material_override.set_shader_parameter("mist", mist)
+	turbulence = ImageTexture.create_from_image(img)
+	_mat.set_shader_parameter("turbulence", turbulence)
+	spray.material_override.set_shader_parameter("mist", turbulence)
 	img.bump_map_to_normal_map(4.0)
 	img.generate_mipmaps()
 	_mat.set_shader_parameter("ripples", ImageTexture.create_from_image(img))
@@ -141,6 +145,7 @@ func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_s
 		_mat.set_shader_parameter("field_cur", _tex[_front])
 		_mat.set_shader_parameter("field_prev", _tex[1 - _front])
 	_mat.set_shader_parameter("phase", waves.phase)
+	_mat.set_shader_parameter("crest_scale", waves.crest_scale)
 	_mat.set_shader_parameter("travel", travel)
 	_mat.set_shader_parameter("clock", clock)
 	_mat.set_shader_parameter("bank_origin", bank_origin)

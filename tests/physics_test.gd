@@ -59,6 +59,9 @@ func _test_water_styles(game: Game) -> void:
 		for group in game.hud._water_groups:
 			selected = selected and group.get_buttons()[style].button_pressed
 		check(selected and game._style_weights[style] == 1.0, "both selectors match " + Water.LABELS[style])
+		var alpine := style == Water.Style.REALISTIC
+		var showing := game.scenery._alpine != null and game.scenery._alpine.visible
+		check(showing == alpine and game.scenery._drawn.visible != alpine, "scenery matches " + Water.LABELS[style])
 	check(game.water._reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "mirror disabled after leaving Realistic")
 	check(game.waves.steps == steps and game.surface(3.5, 18.0) == surface and game.rider.pos == position, "style leaves the ride intact")
 	game.water_style = Water.Style.CARTOON
@@ -92,6 +95,14 @@ func _test_waves() -> void:
 	check(skew < 0.03, "wake is symmetric (max skew %.3f)" % skew)
 	w.warm_up(2000)
 	check(absf(_crest(w, 18.0).y - far.y) < 0.05, "wake is steady after 2000 more steps")
+	for speed: float in [13.0, 16.0]:
+		w.configure(speed, Game.WAKE_SKI)
+		w.reset()
+		w.warm_up(120)
+		var x := _crest(w, 18.0).x
+		var col := roundi((x - WaveField.X0) / WaveField.DX)
+		var row := roundi((18.0 - WaveField.Z0) / WaveField.DX)
+		check(w._peek(w.cur_foam, col, row) > 0.04, "ski crest leaves foam at %d m/s" % speed)
 	# A splash in open water must ripple outwards and die away
 	w.configure(10.0, 0.0)
 	w.reset()
@@ -190,6 +201,9 @@ func _test_practice(game: Game) -> void:
 	check(board > 1.0, "practice board wake is the big one (%.2f m)" % board)
 	check(ski > 0.35, "practice ski wake is the smaller one (%.2f m)" % ski)
 	check(board > ski * 1.8, "the gear choice changes the water")
+	game._start_ride("wake")
+	check(not game.rider.skis and game.water_speed == 10.0 and game.waves.crest_scale > 1.0,
+		"leaving ski practice restores the wakeboard wake")
 
 
 func _test_slalom(game: Game) -> void:

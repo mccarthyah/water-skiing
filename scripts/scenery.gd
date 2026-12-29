@@ -7,16 +7,17 @@ const COUNT := 7
 
 var _chunks: Array[Node3D] = []
 var _clouds: Array[Node3D] = []
-var _noise := FastNoiseLite.new()
+var _drawn := Node3D.new()
+var _alpine: AlpineLake
 
 
 func _ready() -> void:
-	_noise.frequency = 0.02
+	add_child(_drawn)
 	var pine := _pine()
 	var round_tree := _round_tree()
 	for i in COUNT:
 		var c := Node3D.new()
-		add_child(c)
+		_drawn.add_child(c)
 		c.position.z = 60.0 - i * CHUNK
 		_chunks.append(c)
 		for side: float in [-1.0, 1.0]:
@@ -25,9 +26,21 @@ func _ready() -> void:
 			_trees(c, round_tree, side, 13, i * 7 + 2)
 			_rocks(c, side, i)
 		if i % 3 == 1:
-			_cabin(c, -1.0 if i % 2 == 0 else 1.0)
+			_cabin(c, -1.0 if i % 2 == 0 else 1.0, i)
 	_far_hills()
 	_make_clouds()
+
+
+func set_realistic(enabled: bool, noise: Texture2D) -> void:
+	if enabled and not _alpine:
+		_alpine = AlpineLake.new()
+		add_child(_alpine)
+		_alpine.build(self, noise)
+	_drawn.visible = not enabled
+	if _alpine:
+		_alpine.visible = enabled
+		if enabled:
+			_alpine.align_banks(_chunks)
 
 
 func advance(dt: float, speed: float) -> void:
@@ -37,6 +50,8 @@ func advance(dt: float, speed: float) -> void:
 			c.position.z -= CHUNK * COUNT
 	for c in _clouds:
 		c.position.x = wrapf(c.position.x + dt * 1.5, -380.0, 380.0)
+	if _alpine and _alpine.visible:
+		_alpine.align_banks(_chunks)
 
 
 func bank_origin() -> float:
@@ -111,17 +126,22 @@ func _rocks(c: Node3D, side: float, index: int) -> void:
 		Toon.add(c, m, Color("a9b4bd"), Vector3(side * (_bank(z0 + z, side) + 0.6), 0.0, z), Vector3(0, rng.randf() * 360.0, 8))
 
 
-func _cabin(c: Node3D, side: float) -> void:
-	var z0 := -_chunks.find(c) * CHUNK
+func _cabin(c: Node3D, side: float, index: int, alpine := false) -> void:
+	var z0 := -index * CHUNK
 	var x := _bank(z0, side)
 	var n := Node3D.new()
 	n.position = Vector3(side * (x + 11.0), _ground(z0, 11.0, side) - 0.3, 0)
 	n.rotation.y = side * -PI / 2.0
 	c.add_child(n)
-	Toon.add(n, Toon.box(Vector3(6, 3, 5)), Color("d9824f"), Vector3(0, 1.5, 0))
+	var timber := Color("915634") if alpine else Color("d9824f")
+	var tiles := Color("46464a") if alpine else Color("b8433f")
+	Toon.add(n, Toon.box(Vector3(6, 3, 5)), timber, Vector3(0, 1.5, 0), Vector3.ZERO, not alpine)
 	var roof := PrismMesh.new()
 	roof.size = Vector3(7.2, 2.4, 6)
-	Toon.add(n, roof, Color("b8433f"), Vector3(0, 4.2, 0))
+	Toon.add(n, roof, tiles, Vector3(0, 4.2, 0), Vector3.ZERO, not alpine)
+	if alpine:
+		Toon.add(n, Toon.box(Vector3(0.75, 2.8, 0.8)), Color("6e6358"), Vector3(1.65, 4.45, -1.4), Vector3.ZERO, false)
+		Toon.add(n, Toon.box(Vector3(6.2, 0.19, 5.3)), Color("e4cba5"), Vector3(0, 2.91, 0), Vector3.ZERO, false)
 	Toon.add(n, Toon.box(Vector3(1.1, 1.9, 0.1)), Color("6d3f2a"), Vector3(0, 0.95, 2.55))
 	for w: float in [-1.9, 1.9]:
 		Toon.add(n, Toon.box(Vector3(1.0, 1.0, 0.1)), Color("bdeffa"), Vector3(w, 1.7, 2.55))
@@ -170,7 +190,7 @@ func _far_hills() -> void:
 		var x := (i - 7) * 62.0 + rng.randf_range(-18, 18)
 		var h := rng.randf_range(45, 95) * (0.55 + 0.45 * absf(i - 7) / 7.0)
 		var m := Toon.tube(h * 1.25, h * 0.06, h, 7)
-		var n := Toon.add(self, m, Color("5b9fc4"), Vector3(x, h * 0.5 - 6.0, -480 - rng.randf() * 80), Vector3(0, rng.randf() * 90, 0), false)
+		var n := Toon.add(_drawn, m, Color("5b9fc4"), Vector3(x, h * 0.5 - 6.0, -480 - rng.randf() * 80), Vector3(0, rng.randf() * 90, 0), false)
 		n.material_override = _haze_free(Color("8cc6e0").lerp(Color("a9d9ea"), rng.randf()))
 
 
@@ -180,7 +200,7 @@ func _make_clouds() -> void:
 	var m := _haze_free(Color.WHITE)
 	for i in 9:
 		var c := Node3D.new()
-		add_child(c)
+		_drawn.add_child(c)
 		c.position = Vector3(rng.randf_range(-380, 380), rng.randf_range(75, 165), -430)
 		_clouds.append(c)
 		var n := rng.randi_range(3, 5)

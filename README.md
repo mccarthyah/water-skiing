@@ -9,7 +9,7 @@ between styles without restarting the run and saves your choice locally.
 | --- | --- |
 | Cartoon (default) | The original bright colours, cellular foam and glints |
 | Cel-shaded | Bold blue bands, white arcs and outlined foam |
-| Realistic | Wind ripples, reflections, refraction and sunlit shallows |
+| Realistic | An alpine lake with forested banks, mountain reflections, wind ripples and sunlit shallows |
 | Bioluminescent | Moonlit lake, glowing wakes and luminous course markers |
 
 **Play:** https://mccarthyah.github.io/water-skiing/ (published on every push to
@@ -42,8 +42,13 @@ equation on an 80 x 72 grid that travels with the boat. The hull is a pressure
 footprint; the V-shaped wake comes out of the solver. The rider and board push
 back on the same water. The rider's lift, the wake ramps and the water shader all
 read this one height field, so what you see is what you ride. It is a height
-field, so waves cannot curl over. Steep crests leave foam that drifts back
-and fades. In `scripts/spray_sheet.gd`, sideways slip determines which rail
+field, so waves cannot curl over. The renderer samples halfway between grid
+points across the wake and adds small ripples along the crests. Foam scales
+with the wake height for the chosen gear and speed, so even a small ski wake
+has two visible breaking edges. Spray and propeller wash spread from the stern
+and fade into streaks behind the boat.
+
+In `scripts/spray_sheet.gd`, sideways slip determines which rail
 throws spray. A short history of the rider's path forms a sheet that thins
 and breaks into droplets as it falls.
 
@@ -67,6 +72,11 @@ uses a small mirrored camera for the shore, boat and rider. It also samples
 screen colour and depth for submerged objects and approximates refracted
 sunlight on a sandy bed along the banks. Below 70% render scale it keeps
 the sky reflection and skips the mirror and screen copies.
+
+`scripts/alpine_lake.gd` builds the Realistic landscape the first time you
+select it. Distant ridges stay on the horizon while the pines, reeds and
+boulders move with the banks. The other styles keep the original scenery.
+Both landscapes use the same shoreline and dock locations.
 
 The [Wobble FX water lab](https://github.com/dxu/wobble-fx/tree/main/stylized-water)
 inspired the style transitions, surface patterns and spray.

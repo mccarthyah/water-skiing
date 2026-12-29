@@ -16,6 +16,7 @@ uniform sampler2D turbulence : filter_linear_mipmap, repeat_enable;
 uniform sampler2D lake_view : filter_linear, repeat_disable;
 uniform bool reflect_scene = false;
 uniform float phase = 0.0;
+uniform float crest_scale = 1.0;
 uniform float travel = 0.0; // metres travelled, wrapped at 200
 uniform float clock = 0.0;
 uniform vec4 rider_shadow = vec4(0.0, 0.0, 1.0, 0.0); // x, z, radius, opacity
@@ -30,6 +31,7 @@ uniform vec3 haze : source_color = vec3(0.72, 0.91, 0.97);
 
 varying float v_h;
 varying float v_foam;
+varying float v_wave;
 varying vec3 v_normal;
 varying vec3 v_pos;
 
@@ -53,20 +55,35 @@ float chop(vec2 p) {
 
 void vertex() {
 	vec3 p = VERTEX;
-	int i = int(round((p.x + 19.75) * 2.0));
+	float x = (p.x + 19.75) * 2.0;
+	int i = int(floor(x));
 	int j = int(round((p.z + 5.5) * 2.0));
 	bool inside = abs(p.x) < 20.0 && p.z > -5.6 && p.z < 30.1;
 	float h = 0.0;
 	vec2 grad = vec2(0.0);
 	v_foam = 0.0;
 	if (inside) {
+		float left = cell(i - 1, j, 0);
 		h = cell(i, j, 0);
-		grad = vec2(cell(i + 1, j, 0) - cell(i - 1, j, 0), cell(i, j + 1, 0) - cell(i, j - 1, 0));
+		float right = cell(i + 1, j, 0);
+		grad = vec2(right - left, cell(i, j + 1, 0) - cell(i, j - 1, 0));
 		v_foam = cell(i, j, 1);
-		// Lip of steep crests breaks into foam
-		v_foam += smoothstep(0.55, 1.5, length(grad)) * smoothstep(0.3, 1.1, h) * 0.95;
+		if (fract(x) > 0.25) {
+			// Cubic midpoint across the wake, bounded near the hull.
+			float far_right = cell(i + 2, j, 0);
+			grad.x = (right - h) * 2.0;
+			grad.y = 0.5 * (grad.y + cell(i + 1, j + 1, 0) - cell(i + 1, j - 1, 0));
+			float bend = clamp((h + right - left - far_right) / 16.0, -0.045, 0.045);
+			h = 0.5 * (h + right) + bend;
+			v_foam = 0.5 * (v_foam + cell(i + 1, j, 1));
+		}
 	}
 	vec2 w = vec2(p.x, p.z - travel);
+	v_wave = h / crest_scale;
+	// Break the ruler-straight silhouette with short travelling ripples.
+	float lip = smoothstep(0.51, 1.0, v_wave) * smoothstep(3.0, 9.0, p.z);
+	h += lip * (0.036 * sin(TAU_200 * (94.0 * w.y + 39.0 * w.x) + clock * 4.0)
+		+ 0.019 * sin(TAU_200 * (137.0 * w.y - 53.0 * w.x) - clock * 2.7));
 	float near = 1.0 - smoothstep(40.0, 90.0, length(p.xz));
 	// Beyond the solver the mesh spacing grows too large to resolve chop.
 	near = mix(1.0 - smoothstep(19.0, 37.0, length(p.xz)), near, styles.x);
@@ -74,7 +91,7 @@ void vertex() {
 	grad += vec2(chop(w + vec2(0.5, 0.0)) - chop(w - vec2(0.5, 0.0)), chop(w + vec2(0.0, 0.5)) - chop(w - vec2(0.0, 0.5))) * near;
 	h += c0;
 	// Keep the churned hump behind the transom from hiding the boat
-	h *= mix(1.0, mix(0.15, 1.0, smoothstep(3.0, 9.0, p.z)), smoothstep(3.0, 1.6, abs(p.x)));
+	h *= mix(1.0, mix(0.10, 1.0, smoothstep(4.0, 9.5, p.z)), 1.0 - smoothstep(1.0, 2.8, abs(p.x)));
 	// The planing hull keeps water out of the cockpit
 	float hull = smoothstep(1.25, 0.95, abs(p.x)) * smoothstep(-3.9, -3.0, p.z) * smoothstep(2.6, 2.2, p.z);
 	h = mix(h, min(h, -0.05), hull);
@@ -87,7 +104,31 @@ void vertex() {
 	NORMAL = n;
 }
 
-vec3 cartoon_water(vec2 w, float dist) {
+// Narrow curling lips, a turbulent propeller track and older foam torn into
+// streaks by the flow. R = trapped air, G = white bubbles, B = crest.
+vec3 whitewater(vec2 w) {
+	float t = clock / (10.0 * TAU);
+	float stern = smoothstep(2.15, 3.2, v_pos.z);
+	float aft = max(0.0, v_pos.z - 2.3);
+	float side = abs(v_pos.x);
+	vec2 swirl = texture(ripples, w * vec2(0.115, 0.085) - vec2(t, 2.0 * t)).rg - 0.5;
+	vec2 flow = w + swirl * vec2(0.33, 0.58);
+	float wash = texture(turbulence, flow * vec2(0.21, 0.085) + vec2(t, -t)).r;
+	float threads = texture(turbulence, flow * vec2(0.85, 0.19) - vec2(t, 3.0*t)).r;
+	float grain = texture(turbulence, w * 1.36 + swirl * 0.09 + vec2(t, -4.0*t)).r;
+	float churn = (wash - 0.5) * 0.95 + (threads - 0.5) * 0.61;
+	float ridge = smoothstep(0.58, 1.02, v_wave + churn * 0.56)
+		* smoothstep(0.45, 1.45, side) * smoothstep(3.0, 9.0, aft);
+	float width = 0.88 + 0.038 * aft;
+	float jet = (1.0 - smoothstep(0.18, 1.2, abs(flow.x + 0.46 * churn) / width))
+		* (1.0 - smoothstep(1.0, 22.0, aft)) * stern;
+	float air = clamp(max(v_foam, jet * 0.93) + ridge * 0.58, 0.0, 1.0);
+	float froth = air + churn + 0.91 * (grain - 0.5);
+	float white = smoothstep(0.18, 0.68, froth) * smoothstep(0.01, 0.28, air);
+	return vec3(air, white, ridge);
+}
+
+vec3 cartoon_water(vec2 w, float dist, vec3 foam) {
 	float n1 = texture(cells, w * 0.08 + vec2(clock * 0.008, 0.0)).r;
 	float n2 = texture(cells, w * 0.2 - vec2(0.0, clock * 0.02)).r;
 	float detail = (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.08;
@@ -122,13 +163,9 @@ vec3 cartoon_water(vec2 w, float dist) {
 	vec2 bd = (v_pos.xz - boat_shadow.xy) / boat_shadow.z;
 	col = mix(col, deep * 0.5, smoothstep(1.0, 0.85, length(bd)) * boat_shadow.w);
 
-	// Foam: threshold cellular noise against the foam density
-	float lace = n2 * 0.6 + texture(cells, w * 0.45).r * 0.4;
-	float edge = 1.0 - clamp(v_foam, 0.0, 1.0);
-	float f = smoothstep(edge - 0.05, edge + 0.05, lace * 0.85 + 0.12) * step(0.04, v_foam);
-	float rim = smoothstep(edge - 0.18, edge - 0.10, lace * 0.85 + 0.12) * step(0.08, v_foam);
-	col = mix(col, light * 1.12, rim * 0.8);
-	col = mix(col, vec3(0.97, 1.0, 1.0), f);
+	float froth = 0.55 * foam.g + 0.45 * foam.r + 0.24 * (n2 - 0.5);
+	col = mix(col, vec3(0.49, 0.91, 0.97), smoothstep(0.11, 0.37, froth));
+	col = mix(col, vec3(0.97, 1.0, 1.0), smoothstep(0.42, 0.53, froth));
 
 	return col;
 }
@@ -193,14 +230,14 @@ vec3 submerged(vec3 body, vec2 uv, vec3 view_normal, float surface_z, mat4 inv_p
 #endif
 
 vec3 lake_water(vec2 w, float dist, float shore, mat4 view_projection, vec2 screen_uv,
-		mat4 view_matrix, mat4 inv_proj, float surface_z) {
+		mat4 view_matrix, mat4 inv_proj, float surface_z, vec3 foam) {
 	// Integer texture cycles over both 200 m of travel and 10 TAU of clock.
 	float time = clock / (10.0 * TAU);
 	vec2 swell = texture(ripples, w * vec2(0.055, 0.10) + vec2(1.0, 3.0) * time).rg * 2.0 - 1.0;
 	vec2 chop_uv = vec2(0.17 * w.x + 0.09 * w.y, -0.14 * w.x + 0.31 * w.y);
 	vec2 small = texture(ripples, chop_uv + vec2(-3.0, 6.0) * time).rg * 2.0 - 1.0;
 	vec2 slope = (swell * vec2(0.10, 0.18) + small * 0.125) * (1.0 - smoothstep(45.0, 220.0, dist));
-	vec3 n = normalize(v_normal + vec3(slope.x, 0.0, slope.y));
+	vec3 n = normalize(v_normal + vec3(slope.x, 0.0, slope.y) * (1.0 + 1.65 * foam.r));
 	vec3 eye = normalize(camera_pos - v_pos);
 	vec3 ray = reflect(-eye, n);
 	float facing = clamp(dot(n, eye), 0.0, 1.0);
@@ -220,19 +257,10 @@ vec3 lake_water(vec2 w, float dist, float shore, mat4 view_projection, vec2 scre
 	float highlight = clamp(dot(ray, sun_dir), 0.0, 1.0);
 	col += sun_color * (0.24 * pow(highlight, 36.0) + 1.4 * pow(highlight, 460.0));
 
-	// Advected wash and breaking crests share the solver's foam density.
-	// Leave aerated blue water between patches of small white bubbles.
-	vec2 wash_uv = w * vec2(0.22, 0.12) + swell * 0.052;
-	float wash = texture(turbulence, wash_uv + vec2(2.0, -1.0) * time).r;
-	float bubbles = texture(turbulence, w * 0.95 + small * 0.024 + time * 4.0).r;
-	float lip = smoothstep(0.42, 1.25, v_h + (wash - 0.5) * 0.52);
-	float lap = 1.0 - smoothstep(0.1, 0.63, shore + (wash - 0.5) * 1.25);
-	float density = clamp(v_foam * 1.02 + lip * 0.30 + lap * 0.65, 0.0, 1.0);
-	float froth = density + 1.42 * (wash - 0.5) + 0.93 * (bubbles - 0.5);
-	float white = smoothstep(0.13, 0.6, froth) * smoothstep(0.0, 0.24, density);
-	col = mix(col, vec3(0.25, 0.74, 0.77), sqrt(density) * (0.35 + 0.75 * wash));
-	vec3 foam = mix(vec3(0.61, 0.81, 0.87), vec3(1.0), sun * 0.62 + bubbles * 0.55);
-	col = mix(col, foam, white);
+	float lap = 1.0 - smoothstep(0.1, 0.63, shore + swell.x * 0.64);
+	vec3 lace = mix(vec3(0.57, 0.77, 0.85), vec3(1.0), 0.21 + sun * 0.47 + small.y * 0.22 + foam.b * 0.21);
+	col = mix(col, vec3(0.25, 0.71, 0.75), sqrt(foam.r) * 0.68);
+	col = mix(col, lace, max(foam.g, lap * 0.65));
 
 	float rider = length(v_pos.xz - rider_shadow.xy) / rider_shadow.z;
 	float boat = length(v_pos.xz - boat_shadow.xy) / boat_shadow.z;
@@ -242,7 +270,7 @@ vec3 lake_water(vec2 w, float dist, float shore, mat4 view_projection, vec2 scre
 }
 
 // Sparse white arcs with a darker offset edge, flattened into ink bands.
-vec3 cel_water(vec2 w, float shore) {
+vec3 cel_water(vec2 w, float shore, vec3 foam) {
 	float t = clock / (TAU * 10.0);
 	vec2 warp = texture(ripples, w * 0.045 + t).rg - 0.5;
 	float pattern = texture(cells, w * 0.055 + warp * 0.07 + vec2(t, -t)).r;
@@ -257,7 +285,7 @@ vec3 cel_water(vec2 w, float shore) {
 	float aa = max(0.015, fwidth(arc) * 0.5);
 	col = mix(col, vec3(0.32, 0.83, 1.0), smoothstep(0.93 - aa, 0.93 + aa, arc));
 	float white = smoothstep(1.01 - aa, 1.01 + aa, arc);
-	float edge = v_foam * 0.79 + 0.18 * max(0.0, v_h) + (fleck - 0.73) * 0.73;
+	float edge = foam.r * 0.54 + foam.g * 0.32 + (fleck - 0.69) * 0.41;
 	col = mix(col, vec3(0.45, 0.94, 1.0), smoothstep(0.25, 0.28, edge));
 	white = max(white, smoothstep(0.36, 0.41, edge));
 	float surf = shore + (patches - 0.5) * 2.0;
@@ -265,7 +293,7 @@ vec3 cel_water(vec2 w, float shore) {
 	return mix(col, vec3(0.97, 1.0, 1.0), white);
 }
 
-vec3 night_water(vec2 w, float shore) {
+vec3 night_water(vec2 w, float shore, vec3 foam) {
 	float t = clock / (TAU * 10.0);
 	vec2 ripple = texture(ripples, w * vec2(0.10, 0.24) + t * 3.0).rg - 0.5;
 	float cloud = texture(turbulence, w * 0.16 + ripple * 0.09 - t).r;
@@ -275,7 +303,7 @@ vec3 night_water(vec2 w, float shore) {
 	float moon = max(dot(ray, normalize(vec3(-0.39, 0.265, -1.0))), 0.0);
 	vec3 col = mix(vec3(0.012, 0.03, 0.115), vec3(0.18, 0.13, 0.36), 1.0 - smoothstep(0.0, 0.36, abs(ray.y)));
 	col += vec3(0.52, 0.76, 1.0) * (0.23 * pow(moon, 45.0) + pow(moon, 560.0));
-	float motion = v_foam * 0.76 + 0.29 * max(v_h, 0.0) + 0.52 * (1.0 - v_normal.y);
+	float motion = foam.r * 0.57 + foam.g * 0.49 + 0.52 * (1.0 - v_normal.y);
 	motion += 0.28 * (1.0 - smoothstep(0.0, 1.45, shore));
 	float glow = max(0.0, motion * (0.5 + cloud) + 0.10 * (cloud - 0.5));
 	float dots = smoothstep(0.68, 0.83, spark) * (0.15 + 2.6 * glow);
@@ -290,15 +318,16 @@ void fragment() {
 	float dist = length(v_pos.xz - vec2(0.0, 24.0));
 	float shore = bank_distance();
 	vec3 col = vec3(0.0);
-	if (styles.x > 0.0) col += styles.x * cartoon_water(w, dist);
+	vec3 foam = whitewater(w);
+	if (styles.x > 0.0) col += styles.x * cartoon_water(w, dist, foam);
 	if (styles.z > 0.0) {
 		col += styles.z * lake_water(w, dist, shore, PROJECTION_MATRIX * VIEW_MATRIX,
-				SCREEN_UV, VIEW_MATRIX, INV_PROJECTION_MATRIX, VERTEX.z);
+				SCREEN_UV, VIEW_MATRIX, INV_PROJECTION_MATRIX, VERTEX.z, foam);
 	}
 	if (styles.y + styles.w > 0.0) {
 		vec3 drawn = vec3(0.0);
-		if (styles.y > 0.0) drawn += styles.y * cel_water(w, shore);
-		if (styles.w > 0.0) drawn += styles.w * night_water(w, shore);
+		if (styles.y > 0.0) drawn += styles.y * cel_water(w, shore, foam);
+		if (styles.w > 0.0) drawn += styles.w * night_water(w, shore, foam);
 		float rider = length(v_pos.xz - rider_shadow.xy) / rider_shadow.z;
 		float boat = length(v_pos.xz - boat_shadow.xy) / boat_shadow.z;
 		drawn *= 1.0 - (1.0 - smoothstep(0.7, 1.0, rider)) * rider_shadow.w;

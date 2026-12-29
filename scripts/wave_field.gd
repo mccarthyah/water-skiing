@@ -35,6 +35,7 @@ const DAMPING := 0.1
 const FOAM_LIFE := 0.9
 
 var speed := 10.0
+var crest_scale := 1.0
 var prev := PackedVector4Array()
 var cur := PackedVector4Array()
 var prev_foam := PackedVector4Array()
@@ -79,6 +80,9 @@ func _init() -> void:
 ## Sets boat speed (m/s) and how hard the hull works the water.
 func configure(boat_speed: float, wake_strength: float) -> void:
 	speed = boat_speed
+	# Approximate crest at rope length. Normalize whitewater across gears
+	# and slalom speeds without changing the simulated height or velocity.
+	crest_scale = maxf(0.25, 1.15 * (wake_strength / 3.5) * (10.0 / speed))
 	var p := PackedFloat32Array()
 	p.resize(COLS * ROWS)
 	for j in ROWS:
@@ -247,6 +251,8 @@ func _stage_integrate() -> void:
 	var dt := DX / speed
 	var damp := exp(-DAMPING * dt)
 	var fade := exp(-dt / FOAM_LIFE)
+	var crest_start := Vector4.ONE * (0.73 * crest_scale)
+	var aeration := 0.38 / crest_scale
 	var below := _blank.duplicate()
 	for j in range(ROWS - 1, -1, -1):
 		var o := j * LANE
@@ -259,7 +265,7 @@ func _stage_integrate() -> void:
 			h[q] = (h[q] + vel * dt) * _edge[i]
 			# Whitewater shed by high crests travels downstream, decaying
 			# independently of the wave that formed it. Only the foam changes.
-			var breaking := ((h[q] - Vector4.ONE * 0.78) * 0.31).clampf(0.0, 0.15)
+			var breaking := ((h[q] - crest_start) * aeration).clampf(0.0, 0.17)
 			f[q] = (f[q] * fade).max(breaking)
 
 

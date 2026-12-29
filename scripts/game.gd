@@ -116,9 +116,9 @@ func _debug_start() -> void:
 		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s')||''" % key))
 	if not best.has(arg.call("mode")):
 		return
-	_play(arg.call("mode"))
 	if arg.call("mode") == "practice":
 		practice_skis = arg.call("gear") == "ski"
+	_play(arg.call("mode"))
 	bot_override = arg.call("bot") == "1"
 	var ticks := int(clampf(float(arg.call("skip")), 0.0, 130.0) * 60.0)
 	var began := Time.get_ticks_usec()
@@ -152,6 +152,7 @@ func _build_world() -> void:
 	water = Water.new()
 	add_child(water)
 	water.setup(waves)
+	_sky.set_shader_parameter("cloud_noise", water.turbulence)
 	water.set_sun(SUN_DIR, SUN_COLOR)
 	_build_sun_node()
 	_wake_light.light_color = Color("70faff")
@@ -188,6 +189,17 @@ func _build_world() -> void:
 		p.initial_velocity_max = 5.0
 		p.scale_amount_min = 0.5
 		p.scale_amount_max = 1.1
+		p.emitting = true
+		_spray.append(p)
+	# Low fans of whitewater thrown off the transom into the propeller wash.
+	for side: float in [-1.0, 1.0]:
+		var p := _particles(72, 0.54, false)
+		p.position = Vector3(side * 0.72, 0.06, 2.28)
+		p.direction = Vector3(side * 0.32, 0.34, 1.0)
+		p.spread = 10.0
+		p.initial_velocity_min = 5.5
+		p.initial_velocity_max = 9.0
+		p.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
 		p.emitting = true
 		_spray.append(p)
 	for i in 3:
@@ -240,15 +252,18 @@ func _apply_water_style(animate := true) -> void:
 func _blend_water(weights: Vector4) -> void:
 	_style_weights = weights
 	water.set_style(weights, _camera)
+	var realistic := weights.z
+	scenery.set_realistic(realistic >= 0.5, water.turbulence)
+	_sky.set_shader_parameter("alpine", realistic)
 	var night := weights.w
 	course.set_night(night)
 	_sky.set_shader_parameter("night", night)
 	_sun.light_color = SUN_COLOR.lerp(Color("8dafff"), night)
 	_sun.light_energy = lerpf(SUN_ENERGY, 0.21, night)
 	_environment.fog_light_color = FOG_COLOR.lerp(Color("24275a"), night)
-	_environment.fog_sky_affect = 1.0 - night
-	_environment.ambient_light_sky_contribution = 1.0 - night
-	_environment.ambient_light_color = Color("6777cc")
+	_environment.fog_sky_affect = clampf(1.0 - night - realistic, 0.0, 1.0)
+	_environment.ambient_light_sky_contribution = clampf(1.0 - night - realistic * 0.65, 0.0, 1.0)
+	_environment.ambient_light_color = Color("6777cc").lerp(Color("a2c4de"), realistic)
 	_environment.ambient_light_energy = lerpf(SKY_AMBIENT, 0.24, night)
 	_wake_light.visible = night > 0.0
 	_wake_light.light_energy = night * 1.5
@@ -343,7 +358,7 @@ func _start_ride(new_mode: String) -> void:
 	_respawn_in = -1.0
 	_finish_in = -1.0
 	bot = Bot.new()
-	var skis := mode == "slalom" or practice_skis
+	var skis := _uses_skis()
 	_set_boat(13.0 if skis else 10.0)
 	rider.setup(skis, ROPES[0] if skis else 18.5)
 	course.start("slalom" if mode == "slalom" else "wake")
@@ -351,9 +366,13 @@ func _start_ride(new_mode: String) -> void:
 		_next_pass(110.0)
 
 
+func _uses_skis() -> bool:
+	return mode == "slalom" or (mode == "practice" and practice_skis)
+
+
 func _set_boat(speed: float) -> void:
 	water_speed = speed
-	waves.configure(speed, WAKE_SKI if (mode == "slalom" or practice_skis) else WAKE_BOARD)
+	waves.configure(speed, WAKE_SKI if _uses_skis() else WAKE_BOARD)
 
 
 func _play(new_mode: String) -> void:
