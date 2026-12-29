@@ -1,8 +1,9 @@
 # Wake Riders
 
 Water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in the
-browser on phones (landscape) and desktop. The water is lit and shaded like a
-real lake; the rider, boat and shoreline are lit by a sun with shadows.
+browser on phones (landscape) and desktop. Choose **Cartoon** (the default)
+or **Realistic** water on the main menu or while paused. The game remembers
+your choice locally. Both styles use the same wake and rider physics.
 
 **Play:** https://mccarthyah.github.io/water-skiing/ (published on every push to
 `main` or an `arena/**` branch; the latest push wins)
@@ -23,6 +24,7 @@ real lake; the rider, boat and shoreline are lit by a sun with shadows.
 | Spin / flip (after a jump or kicker) | Stick sideways / up and down | Arrows or WASD |
 | Grab | Hold GRAB in the air | Shift |
 | Pause | II button | P or Esc |
+| Switch water style | Water selector on the main or pause menu | V, including mid-ride |
 
 Let go of the stick before landing and the rider lines up the board.
 
@@ -47,8 +49,12 @@ shader computes the same lighting from the height field's analytic normals, plus
 sky fill, sun glints and a fresnel term at grazing angles, and breaks foam on
 the steep lip of each wave. Models use lit materials with vertex colours as
 albedo and an ink outline on top (`scripts/toon.gd`), and the lofted hulls and
-ramps are smooth-shaded so the light travels over them. Shadows are the first
-thing dropped if a device cannot hold the frame rate.
+ramps are smooth-shaded so the light travels over them.
+
+Cartoon uses bands of colour, cellular foam and bright glints. Realistic adds
+wind ripples, directional highlights, softer shadows and finer spray. A small
+mirrored camera reflects the shore, boat and rider. Below 70% render scale,
+the shader keeps the sky reflection and skips that extra scene render.
 
 Good places to start tuning:
 

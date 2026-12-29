@@ -7,6 +7,7 @@ signal pause_pressed
 signal resume_pressed
 signal quit_pressed
 signal mute_pressed
+signal water_selected(realistic: bool)
 
 const INK := Color("16304f")
 const CORAL := Color("ff5a5f")
@@ -31,6 +32,7 @@ var _sub: Label
 var _hint: Label
 var _best := {}
 var _mute_buttons: Array[Button] = []
+var _water_groups: Array[ButtonGroup] = []
 var _toast_tween: Tween
 var _panel_action := Callable()
 var _panel_alt_action := Callable()
@@ -119,6 +121,11 @@ func set_muted(muted: bool) -> void:
 		b.text = "SOUND OFF" if muted else "SOUND ON"
 
 
+func set_water_style(realistic: bool) -> void:
+	for group in _water_groups:
+		group.get_buttons()[int(realistic)].button_pressed = true
+
+
 func hint(text: String) -> void:
 	_hint.text = text
 
@@ -202,12 +209,41 @@ func _build_menu() -> void:
 	mute.pressed.connect(func() -> void: mute_pressed.emit())
 	_mute_buttons.append(mute)
 	_menu.add_child(mute)
-	var keys := _label(_menu, "Touch: stick to carve, buttons to jump and grab\nKeys: arrows or WASD, Space to jump, Shift to grab, P to pause", 18, Color.WHITE)
+	var styles := _water_picker()
+	styles.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	styles.offset_left = -562
+	styles.offset_right = -208
+	styles.offset_top = -72
+	styles.offset_bottom = -20
+	_menu.add_child(styles)
+	var keys := _label(_menu, "Touch: stick to carve, buttons to jump and grab\nKeys: arrows or WASD, Space jump, Shift grab, P pause, V water", 18, Color.WHITE)
 	keys.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	keys.offset_left = 30
 	keys.offset_top = -72
 	keys.offset_bottom = -16
-	keys.offset_right = 800
+	keys.offset_right = 690
+
+
+func _water_picker() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	_label(row, "WATER", 19, Color.WHITE)
+	var group := ButtonGroup.new()
+	_water_groups.append(group)
+	for realistic in [false, true]:
+		var b := _button("REALISTIC" if realistic else "CARTOON", INK, 18)
+		b.custom_minimum_size = Vector2(126, 52)
+		b.toggle_mode = true
+		b.button_group = group
+		var selected := b.get_theme_stylebox("pressed") as StyleBoxFlat
+		selected.bg_color = SUN
+		b.add_theme_stylebox_override("hover_pressed", selected)
+		b.add_theme_color_override("font_pressed_color", INK)
+		b.add_theme_color_override("font_hover_pressed_color", INK)
+		b.pressed.connect(water_selected.emit.bind(realistic))
+		row.add_child(b)
+	return row
 
 
 ## Cards shrink to the viewport, so four of them still fit a phone landscape.
@@ -278,6 +314,7 @@ func _build_panel() -> void:
 	_panel_alt.custom_minimum_size.y = 84
 	_panel_alt.pressed.connect(func() -> void: _panel_alt_action.call())
 	row.add_child(_panel_alt)
+	box.add_child(_water_picker())
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 18)
 	box.add_child(row2)

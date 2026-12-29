@@ -32,6 +32,7 @@ var bot := Bot.new()
 var phase := Phase.MENU
 var mode := "wake"
 var practice_skis := false ## practice gear: true is water ski, false is wakeboard
+var realistic_water := false
 var water_speed := 10.0
 var travel := 0.0
 var distance := 0.0
@@ -189,6 +190,8 @@ func _build_world() -> void:
 	hud.play_pressed.connect(_on_play_pressed)
 	hud.pause_pressed.connect(_pause)
 	hud.quit_pressed.connect(_to_menu)
+	hud.water_selected.connect(_select_water)
+	_apply_water_style()
 	hud.mute_pressed.connect(func() -> void:
 		sfx.muted = not sfx.muted
 		hud.set_muted(sfx.muted))
@@ -200,6 +203,23 @@ func _build_world() -> void:
 	course.buoy_passed.connect(_on_buoy)
 	course.pass_finished.connect(_on_pass_finished)
 	course.star_taken.connect(_on_star)
+
+
+func _select_water(realistic: bool) -> void:
+	if realistic_water == realistic:
+		return
+	realistic_water = realistic
+	_apply_water_style()
+	_save()
+
+
+func _apply_water_style() -> void:
+	hud.set_water_style(realistic_water)
+	water.set_realistic(realistic_water, _camera)
+	for p: CPUParticles3D in _spray + _burst:
+		var drop := p.mesh as SphereMesh
+		drop.radius = 0.055 if realistic_water else 0.13
+		drop.height = drop.radius * 2.0
 
 
 func _particles(count: int, life: float, one_shot: bool) -> CPUParticles3D:
@@ -563,11 +583,11 @@ func _process(dt: float) -> void:
 		shadow.w = 0.75
 	elif rider.state == Rider.State.RIDING:
 		shadow.w = 0.4
-	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera.global_position)
 	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
 	_draw_rope()
 	_drive_spray()
 	_move_camera(dt)
+	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera)
 	if phase == Phase.PLAYING:
 		sfx.loops(water_speed / 10.0 + rider.tension / 9000.0, rider.spray if rider.state == Rider.State.RIDING else 0.0)
 		var info := ""
@@ -666,7 +686,11 @@ func _tune_resolution(dt: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_P, KEY_ESCAPE]:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_V and not event.is_command_or_control_pressed():
+		_select_water(not realistic_water)
+	elif event.physical_keycode in [KEY_P, KEY_ESCAPE]:
 		if phase == Phase.PLAYING:
 			_pause()
 		elif phase == Phase.PAUSED:
@@ -681,12 +705,14 @@ func _notification(what: int) -> void:
 func _load() -> void:
 	var c := ConfigFile.new()
 	if c.load(SAVE_PATH) == OK:
+		realistic_water = c.get_value("settings", "realistic_water", false)
 		for m: String in best:
 			best[m] = int(c.get_value("best", m, 0))
 
 
 func _save() -> void:
 	var c := ConfigFile.new()
+	c.set_value("settings", "realistic_water", realistic_water)
 	for m: String in best:
 		c.set_value("best", m, best[m])
 	c.save(SAVE_PATH)

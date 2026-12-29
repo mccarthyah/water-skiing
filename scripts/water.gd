@@ -9,6 +9,8 @@ var _sun := Vector3(-0.52, 0.62, -0.58).normalized()
 var _sun_color := Color("fff2dc")
 var _front := 0
 var _seen := -1
+var _reflection: SubViewport
+var _mirror: Camera3D
 
 
 func setup(waves: WaveField) -> void:
@@ -67,7 +69,57 @@ func set_sun(dir: Vector3, color: Color) -> void:
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
 
-func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, cam: Vector3) -> void:
+func set_realistic(enabled: bool, camera: Camera3D) -> void:
+	_mat.set_shader_parameter("realistic", enabled)
+	if enabled and not _reflection:
+		# Build seamless, mipmapped wind detail once, outside the simulation.
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		noise.frequency = 0.043
+		noise.fractal_octaves = 4
+		var img := noise.get_seamless_image(256, 256)
+		img.generate_mipmaps()
+		_mat.set_shader_parameter("turbulence", ImageTexture.create_from_image(img))
+		img.bump_map_to_normal_map(4.0)
+		img.generate_mipmaps()
+		_mat.set_shader_parameter("ripples", ImageTexture.create_from_image(img))
+
+		# Share the scene, excluding the water itself from the reflected view.
+		layers = 2
+		_reflection = SubViewport.new()
+		_reflection.gui_disable_input = true
+		_reflection.positional_shadow_atlas_size = 0
+		add_child(_reflection)
+		_mirror = Camera3D.new()
+		_mirror.cull_mask = 1
+		_mirror.far = camera.far
+		_reflection.add_child(_mirror)
+		_mat.set_shader_parameter("lake_view", _reflection.get_texture())
+	if _reflection:
+		_reflection.render_target_update_mode = SubViewport.UPDATE_ALWAYS if enabled else SubViewport.UPDATE_DISABLED
+		if enabled:
+			_sync_reflection(camera)
+
+
+func _sync_reflection(camera: Camera3D) -> void:
+	# On slower devices keep the procedural sky and skip the second render.
+	var vp := get_viewport()
+	if vp.scaling_3d_scale < 0.7:
+		_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_mat.set_shader_parameter("reflect_scene", false)
+		return
+	_mat.set_shader_parameter("reflect_scene", true)
+	var size := vp.get_visible_rect().size
+	_reflection.size = Vector2i(448, roundi(448.0 * size.y / size.x))
+	_mirror.fov = camera.fov
+	var pos := camera.global_position
+	pos.y = -pos.y
+	var forward := -camera.global_basis.z
+	forward.y = -forward.y
+	_mirror.look_at_from_position(pos, pos + forward)
+
+
+func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, camera: Camera3D) -> void:
 	if waves.steps != _seen:
 		_seen = waves.steps
 		_front = 1 - _front
@@ -79,4 +131,6 @@ func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_s
 	_mat.set_shader_parameter("clock", clock)
 	_mat.set_shader_parameter("rider_shadow", shadow)
 	_mat.set_shader_parameter("boat_shadow", boat_shadow)
-	_mat.set_shader_parameter("camera_pos", cam)
+	_mat.set_shader_parameter("camera_pos", camera.global_position)
+	if _reflection and _reflection.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+		_sync_reflection(camera)
