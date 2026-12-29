@@ -39,6 +39,10 @@ func advance(dt: float, speed: float) -> void:
 		c.position.x = wrapf(c.position.x + dt * 1.5, -380.0, 380.0)
 
 
+func bank_origin() -> float:
+	return _chunks[0].position.z
+
+
 func _bank(z: float, side: float) -> float:
 	# Periodic in the full loop so chunks always join
 	var a := z / (CHUNK * COUNT) * TAU

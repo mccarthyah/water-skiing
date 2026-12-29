@@ -19,6 +19,27 @@ var mode := ""
 var _next_at := 0.0
 var _pattern := 0
 var _t := 0.0
+var _markers := {}
+var _night := 0.0
+
+
+## Keep the rope and course markers readable against dark water. Duplicate
+## the shared toon materials so matching colours in the scenery stay dark.
+func marker(color: Color, outline := true) -> StandardMaterial3D:
+	var key := [color, outline]
+	if not _markers.has(key):
+		var material := Toon.mat(color, outline).duplicate() as StandardMaterial3D
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = _night * 0.84
+		_markers[key] = material
+	return _markers[key]
+
+
+func set_night(amount: float) -> void:
+	_night = amount
+	for material: StandardMaterial3D in _markers.values():
+		material.emission_energy_multiplier = amount * 0.84
 
 
 func start(new_mode: String) -> void:
@@ -39,6 +60,7 @@ func start_pass(seconds_apart: float, speed: float, first: float) -> void:
 		var node := _buoy(Color("ff5a5f") if i % 2 == 0 else Color("ff9f43"), 0.34)
 		var arrow := Toon.add(node, Toon.tube(0.0, 0.5, 0.9, 4), Color("ffd84a"), Vector3(0, 2.3, 0), Vector3(0, 45, 0))
 		arrow.name = "Arrow"
+		arrow.material_override = marker(Color("ffd84a"))
 		_add("buoy", side * BUOY_X, -first - gap * i, node, {"last": i == BUOYS_PER_PASS - 1})
 		side = -side
 	for x: float in [-1.3, 1.3]:
@@ -154,13 +176,15 @@ func _star(x: float, y: float, z: float) -> void:
 			var rad := 0.46 if i % 2 == 0 else 0.21
 			ring.append(Vector3(sin(a) * rad, cos(a) * rad, depth))
 		rings.append(ring)
-	Toon.add(n, Toon.loft(rings, [Color.WHITE]), Color("ffd84a"))
+	var star := Toon.add(n, Toon.loft(rings, [Color.WHITE]), Color("ffd84a"))
+	star.material_override = marker(Color("ffd84a"))
 	_add("star", x, z, n, {"y": y})
 
 
 func _buoy(color: Color, radius: float) -> Node3D:
 	var n := Node3D.new()
-	Toon.add(n, Toon.ball(radius, 0.95), color, Vector3(0, radius * 0.45, 0))
+	var buoy := Toon.add(n, Toon.ball(radius, 0.95), color, Vector3(0, radius * 0.45, 0))
+	buoy.material_override = marker(color)
 	return n
 
 

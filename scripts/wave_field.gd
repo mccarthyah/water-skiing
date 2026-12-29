@@ -257,7 +257,10 @@ func _stage_integrate() -> void:
 			var vel := (v[q] + acc * dt) * _edge[i] * damp
 			v[q] = vel
 			h[q] = (h[q] + vel * dt) * _edge[i]
-			f[q] = f[q] * fade
+			# Whitewater shed by high crests travels downstream, decaying
+			# independently of the wave that formed it. Only the foam changes.
+			var breaking := ((h[q] - Vector4.ONE * 0.78) * 0.31).clampf(0.0, 0.15)
+			f[q] = (f[q] * fade).max(breaking)
 
 
 func _apply_hits() -> void:

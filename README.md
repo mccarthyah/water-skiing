@@ -1,9 +1,16 @@
 # Wake Riders
 
 Water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in the
-browser on phones (landscape) and desktop. Choose **Cartoon** (the default)
-or **Realistic** water on the main menu or while paused. The game remembers
-your choice locally. Both styles use the same wake and rider physics.
+browser on phones (landscape) and desktop. Pick a water style on the main
+menu or while paused, or press **V** to cycle during a ride. The game blends
+between styles without restarting the run and saves your choice locally.
+
+| Water | Look |
+| --- | --- |
+| Cartoon (default) | The original bright colours, cellular foam and glints |
+| Cel-shaded | Bold blue bands, white arcs and outlined foam |
+| Realistic | Wind ripples, reflections, refraction and sunlit shallows |
+| Bioluminescent | Moonlit lake, glowing wakes and luminous course markers |
 
 **Play:** https://mccarthyah.github.io/water-skiing/ (published on every push to
 `main` or an `arena/**` branch; the latest push wins)
@@ -35,7 +42,10 @@ equation on an 80 x 72 grid that travels with the boat. The hull is a pressure
 footprint; the V-shaped wake comes out of the solver. The rider and board push
 back on the same water. The rider's lift, the wake ramps and the water shader all
 read this one height field, so what you see is what you ride. It is a height
-field, so waves cannot curl over; spray and breaking foam are effects on top.
+field, so waves cannot curl over. Steep crests leave foam that drifts back
+and fades. In `scripts/spray_sheet.gd`, sideways slip determines which rail
+throws spray. A short history of the rider's path forms a sheet that thins
+and breaks into droplets as it falls.
 
 The rider (`scripts/rider.gd`) is a point mass with hull lift along the local
 water slope, fin grip across the board, drag, and a stiff rope that can only pull.
@@ -51,15 +61,20 @@ the steep lip of each wave. Models use lit materials with vertex colours as
 albedo and an ink outline on top (`scripts/toon.gd`), and the lofted hulls and
 ramps are smooth-shaded so the light travels over them.
 
-Cartoon uses bands of colour, cellular foam and bright glints. Realistic adds
-wind ripples, directional highlights, softer shadows and finer spray. A small
-mirrored camera reflects the shore, boat and rider. Below 70% render scale,
-the shader keeps the sky reflection and skips that extra scene render.
+All four styles share the same height field and foam. The shader in
+`shaders/water_surface.gdshaderinc` blends the active styles. Realistic
+uses a small mirrored camera for the shore, boat and rider. It also samples
+screen colour and depth for submerged objects and approximates refracted
+sunlight on a sandy bed along the banks. Below 70% render scale it keeps
+the sky reflection and skips the mirror and screen copies.
+
+The [Wobble FX water lab](https://github.com/dxu/wobble-fx/tree/main/stylized-water)
+inspired the style transitions, surface patterns and spray.
 
 Good places to start tuning:
 
 - Wake size: `Game.WAKE_BOARD` and `Game.WAKE_SKI`; boat speed: `Game._set_boat()`
-- Light and shadows: `Game.SUN_DIR`, `SUN_COLOR`, `SUN_ENERGY`, `SKY_AMBIENT`; foam and water colours: `shaders/water.gdshader`
+- Light and shadows use `Game.SUN_DIR`, `SUN_COLOR`, `SUN_ENERGY` and `SKY_AMBIENT`. Tune foam and water colours in `shaders/water_surface.gdshaderinc`.
 - Practice gear (wakeboard or water skis): `Game.practice_skis`, set by the menu
 - Pop, spin and flip speed, landing tolerance: top of `rider.gd`, `_ride()`
 - Rope lengths: `Game.ROPES`; buoy width and kicker shape: top of `course.gd`

@@ -29,6 +29,8 @@ func _initialize() -> void:
 	await process_frame
 	game.set_physics_process(false)
 	game.set_process(false)
+	game.sfx.muted = true
+	_test_water_styles(game)
 	seed(7) # after Game._ready, which randomizes
 	_test_wakeboard(game)
 	_test_practice(game)
@@ -39,6 +41,28 @@ func _initialize() -> void:
 	await process_frame
 	print("FAILED: %d" % failures if failures else "All tests passed")
 	quit(1 if failures else 0)
+
+
+func _test_water_styles(game: Game) -> void:
+	print("Water styles")
+	var position := game.rider.pos
+	var steps := game.waves.steps
+	var surface := game.surface(3.5, 18.0)
+	for style in Water.LABELS.size():
+		game.water_style = style as Water.Style
+		game._apply_water_style()
+		game._style_tween.custom_step(0.24)
+		var blend := game._style_weights
+		check(is_equal_approx(blend.dot(Vector4.ONE), 1.0), "transition weights sum to one")
+		game._style_tween.custom_step(0.5)
+		var selected := true
+		for group in game.hud._water_groups:
+			selected = selected and group.get_buttons()[style].button_pressed
+		check(selected and game._style_weights[style] == 1.0, "both selectors match " + Water.LABELS[style])
+	check(game.water._reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "mirror disabled after leaving Realistic")
+	check(game.waves.steps == steps and game.surface(3.5, 18.0) == surface and game.rider.pos == position, "style leaves the ride intact")
+	game.water_style = Water.Style.CARTOON
+	game._apply_water_style(false)
 
 
 func _crest(w: WaveField, z: float) -> Vector2:

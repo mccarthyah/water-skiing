@@ -3,6 +3,12 @@ extends MeshInstance3D
 ## Draws the WaveField: one mesh vertex per solver cell, plus a skirt that
 ## stretches to the horizon.
 
+enum Style { CARTOON, CEL_SHADED, REALISTIC, BIOLUMINESCENT }
+const LABELS := ["CARTOON", "CEL-SHADED", "REALISTIC", "BIOLUMINESCENT"]
+const OPAQUE := preload("res://shaders/water.gdshader")
+const REFRACTIVE := preload("res://shaders/water_refractive.gdshader")
+
+var spray := SpraySheet.new()
 var _mat := ShaderMaterial.new()
 var _tex: Array[ImageTexture] = []
 var _sun := Vector3(-0.52, 0.62, -0.58).normalized()
@@ -41,7 +47,7 @@ func setup(waves: WaveField) -> void:
 	am.custom_aabb = AABB(Vector3(-600, -3, -700), Vector3(1200, 6, 800))
 	mesh = am
 
-	_mat.shader = preload("res://shaders/water.gdshader")
+	_mat.shader = OPAQUE
 	material_override = _mat
 	for t in 2:
 		_tex.append(ImageTexture.create_from_image(_image(waves)))
@@ -54,6 +60,20 @@ func setup(waves: WaveField) -> void:
 	img.convert(Image.FORMAT_L8)
 	img.generate_mipmaps()
 	_mat.set_shader_parameter("cells", ImageTexture.create_from_image(img))
+	add_child(spray)
+	# One seamless noise field supplies turbulent foam, spray and wind normals.
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.043
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 4
+	img = noise.get_seamless_image(256, 256)
+	img.generate_mipmaps()
+	var mist := ImageTexture.create_from_image(img)
+	_mat.set_shader_parameter("turbulence", mist)
+	spray.material_override.set_shader_parameter("mist", mist)
+	img.bump_map_to_normal_map(4.0)
+	img.generate_mipmaps()
+	_mat.set_shader_parameter("ripples", ImageTexture.create_from_image(img))
 	_mat.set_shader_parameter("sun_dir", _sun)
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
@@ -69,21 +89,14 @@ func set_sun(dir: Vector3, color: Color) -> void:
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
 
-func set_realistic(enabled: bool, camera: Camera3D) -> void:
-	_mat.set_shader_parameter("realistic", enabled)
+func set_style(weights: Vector4, camera: Camera3D) -> void:
+	_mat.set_shader_parameter("styles", weights)
+	spray.set_style(weights)
+	var enabled := weights.z > 0.0 and get_viewport().scaling_3d_scale >= 0.7
+	var shader := REFRACTIVE if enabled else OPAQUE
+	if _mat.shader != shader:
+		_mat.shader = shader
 	if enabled and not _reflection:
-		# Build seamless, mipmapped wind detail once, outside the simulation.
-		var noise := FastNoiseLite.new()
-		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-		noise.frequency = 0.043
-		noise.fractal_octaves = 4
-		var img := noise.get_seamless_image(256, 256)
-		img.generate_mipmaps()
-		_mat.set_shader_parameter("turbulence", ImageTexture.create_from_image(img))
-		img.bump_map_to_normal_map(4.0)
-		img.generate_mipmaps()
-		_mat.set_shader_parameter("ripples", ImageTexture.create_from_image(img))
-
 		# Share the scene, excluding the water itself from the reflected view.
 		layers = 2
 		_reflection = SubViewport.new()
@@ -97,6 +110,7 @@ func set_realistic(enabled: bool, camera: Camera3D) -> void:
 		_mat.set_shader_parameter("lake_view", _reflection.get_texture())
 	if _reflection:
 		_reflection.render_target_update_mode = SubViewport.UPDATE_ALWAYS if enabled else SubViewport.UPDATE_DISABLED
+		_mat.set_shader_parameter("reflect_scene", enabled)
 		if enabled:
 			_sync_reflection(camera)
 
@@ -105,10 +119,10 @@ func _sync_reflection(camera: Camera3D) -> void:
 	# On slower devices keep the procedural sky and skip the second render.
 	var vp := get_viewport()
 	if vp.scaling_3d_scale < 0.7:
+		_mat.shader = OPAQUE
 		_reflection.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_mat.set_shader_parameter("reflect_scene", false)
 		return
-	_mat.set_shader_parameter("reflect_scene", true)
 	var size := vp.get_visible_rect().size
 	_reflection.size = Vector2i(448, roundi(448.0 * size.y / size.x))
 	_mirror.fov = camera.fov
@@ -119,7 +133,7 @@ func _sync_reflection(camera: Camera3D) -> void:
 	_mirror.look_at_from_position(pos, pos + forward)
 
 
-func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, camera: Camera3D) -> void:
+func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, camera: Camera3D, bank_origin: float) -> void:
 	if waves.steps != _seen:
 		_seen = waves.steps
 		_front = 1 - _front
@@ -129,6 +143,9 @@ func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_s
 	_mat.set_shader_parameter("phase", waves.phase)
 	_mat.set_shader_parameter("travel", travel)
 	_mat.set_shader_parameter("clock", clock)
+	_mat.set_shader_parameter("bank_origin", bank_origin)
+	spray.material_override.set_shader_parameter("clock", clock)
+	spray.draw_sheet()
 	_mat.set_shader_parameter("rider_shadow", shadow)
 	_mat.set_shader_parameter("boat_shadow", boat_shadow)
 	_mat.set_shader_parameter("camera_pos", camera.global_position)

@@ -32,7 +32,7 @@ var bot := Bot.new()
 var phase := Phase.MENU
 var mode := "wake"
 var practice_skis := false ## practice gear: true is water ski, false is wakeboard
-var realistic_water := false
+var water_style := Water.Style.CARTOON
 var water_speed := 10.0
 var travel := 0.0
 var distance := 0.0
@@ -50,6 +50,11 @@ var bot_override := false ## let the autopilot ride a scored run
 
 var _camera: Camera3D
 var _sun: DirectionalLight3D
+var _environment := Environment.new()
+var _sky := ShaderMaterial.new()
+var _wake_light := OmniLight3D.new()
+var _style_weights := Vector4.ZERO
+var _style_tween: Tween
 var _rope: MeshInstance3D
 var _rope_mesh := ImmediateMesh.new()
 var _spray: Array[CPUParticles3D] = []
@@ -124,12 +129,11 @@ func _debug_start() -> void:
 
 
 func _build_world() -> void:
-	var env := Environment.new()
+	var env := _environment
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sm := ShaderMaterial.new()
-	sm.shader = preload("res://shaders/sky.gdshader")
-	sky.sky_material = sm
+	_sky.shader = preload("res://shaders/sky.gdshader")
+	sky.sky_material = _sky
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -150,6 +154,9 @@ func _build_world() -> void:
 	water.setup(waves)
 	water.set_sun(SUN_DIR, SUN_COLOR)
 	_build_sun_node()
+	_wake_light.light_color = Color("70faff")
+	_wake_light.omni_range = 5.0
+	add_child(_wake_light)
 	boat = Boat.new()
 	add_child(boat)
 	course = Course.new()
@@ -160,7 +167,7 @@ func _build_world() -> void:
 	_rope = MeshInstance3D.new()
 	_rope.mesh = _rope_mesh
 	_rope.custom_aabb = AABB(Vector3(-20, -2, -2), Vector3(40, 10, 40))
-	_rope.material_override = Toon.mat(Color("ff9f43"), false)
+	_rope.material_override = course.marker(Color("ff9f43"), false)
 	add_child(_rope)
 	_camera = Camera3D.new()
 	_camera.fov = 58.0
@@ -169,7 +176,10 @@ func _build_world() -> void:
 	_camera.make_current()
 
 	for i in 2:
-		_spray.append(_particles(46, 0.75, false))
+		var p := _particles(80 if i == 0 else 36, 0.34, false)
+		p.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
+		p.spread = 14.0
+		_spray.append(p)
 	for i in 2: # bow spray
 		var p := _particles(26, 0.5, false)
 		p.position = Vector3(-1.05 if i == 0 else 1.05, 0.15, -1.6)
@@ -191,7 +201,7 @@ func _build_world() -> void:
 	hud.pause_pressed.connect(_pause)
 	hud.quit_pressed.connect(_to_menu)
 	hud.water_selected.connect(_select_water)
-	_apply_water_style()
+	_apply_water_style(false)
 	hud.mute_pressed.connect(func() -> void:
 		sfx.muted = not sfx.muted
 		hud.set_muted(sfx.muted))
@@ -205,21 +215,48 @@ func _build_world() -> void:
 	course.star_taken.connect(_on_star)
 
 
-func _select_water(realistic: bool) -> void:
-	if realistic_water == realistic:
+func _select_water(style: Water.Style) -> void:
+	if water_style == style:
 		return
-	realistic_water = realistic
+	water_style = style
 	_apply_water_style()
 	_save()
 
 
-func _apply_water_style() -> void:
-	hud.set_water_style(realistic_water)
-	water.set_realistic(realistic_water, _camera)
+func _apply_water_style(animate := true) -> void:
+	hud.set_water_style(water_style)
+	if _style_tween:
+		_style_tween.kill()
+	var target := Vector4.ZERO
+	target[water_style] = 1.0
+	if animate:
+		# Start from the current blend even if the player cycles again mid-fade.
+		_style_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_style_tween.tween_method(_blend_water, _style_weights, target, 0.48)
+	else:
+		_blend_water(target)
+
+
+func _blend_water(weights: Vector4) -> void:
+	_style_weights = weights
+	water.set_style(weights, _camera)
+	var night := weights.w
+	course.set_night(night)
+	_sky.set_shader_parameter("night", night)
+	_sun.light_color = SUN_COLOR.lerp(Color("8dafff"), night)
+	_sun.light_energy = lerpf(SUN_ENERGY, 0.21, night)
+	_environment.fog_light_color = FOG_COLOR.lerp(Color("24275a"), night)
+	_environment.fog_sky_affect = 1.0 - night
+	_environment.ambient_light_sky_contribution = 1.0 - night
+	_environment.ambient_light_color = Color("6777cc")
+	_environment.ambient_light_energy = lerpf(SKY_AMBIENT, 0.24, night)
+	_wake_light.visible = night > 0.0
+	_wake_light.light_energy = night * 1.5
 	for p: CPUParticles3D in _spray + _burst:
 		var drop := p.mesh as SphereMesh
-		drop.radius = 0.055 if realistic_water else 0.13
-		drop.height = drop.radius * 2.0
+		drop.radius = weights.dot(Vector4(0.066, 0.041, 0.021, 0.025))
+		drop.height = drop.radius * (2.0 + 1.4 * weights.z)
+		p.color = Color.WHITE.lerp(Color("41faff"), night)
 
 
 func _particles(count: int, life: float, one_shot: bool) -> CPUParticles3D:
@@ -293,6 +330,7 @@ func splash(at: Vector3, strength: float) -> void:
 # --- Flow ---------------------------------------------------------------------
 
 func _start_ride(new_mode: String) -> void:
+	water.spray.reset()
 	mode = new_mode
 	score = 0
 	combo = 1
@@ -516,6 +554,7 @@ func _physics_process(dt: float) -> void:
 	travel = fposmod(travel + water_speed * dt, 200.0)
 	waves.advance(dt)
 	rider.step(dt)
+	water.spray.step(dt, rider, water_speed, rider.state == Rider.State.RIDING and not rider.on_ramp)
 	course.advance(dt, water_speed, distance, rider)
 	scenery.advance(dt, water_speed)
 	_disturb_water()
@@ -587,7 +626,8 @@ func _process(dt: float) -> void:
 	_draw_rope()
 	_drive_spray()
 	_move_camera(dt)
-	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera)
+	_wake_light.position = rider.pos + Vector3(0, 1.4, 1.4)
+	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera, scenery.bank_origin())
 	if phase == Phase.PLAYING:
 		sfx.loops(water_speed / 10.0 + rider.tension / 9000.0, rider.spray if rider.state == Rider.State.RIDING else 0.0)
 		var info := ""
@@ -636,10 +676,11 @@ func _drive_spray() -> void:
 		p.emitting = on and (rider.spray > 0.14 if i == 0 else true)
 		p.position = rider.pos + Vector3(0, 0.05, 0.2 + i * 0.4)
 		if i == 0:
-			var s := signf(rider.edge)
-			p.direction = Vector3(s * 0.75, 0.5 + 0.3 * rider.spray, 0.9)
-			p.initial_velocity_min = 3.0 + rider.spray * 3.0
-			p.initial_velocity_max = 5.0 + rider.spray * 6.0
+			var launch := water.spray.launch
+			p.position = water.spray.origin
+			p.direction = launch.normalized()
+			p.initial_velocity_min = launch.length() * 0.75
+			p.initial_velocity_max = launch.length() * 1.12
 		else:
 			p.direction = Vector3(0, 0.4, 1)
 			p.initial_velocity_min = 2.0
@@ -689,7 +730,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.physical_keycode == KEY_V and not event.is_command_or_control_pressed():
-		_select_water(not realistic_water)
+		_select_water((water_style + 1) % Water.LABELS.size() as Water.Style)
 	elif event.physical_keycode in [KEY_P, KEY_ESCAPE]:
 		if phase == Phase.PLAYING:
 			_pause()
@@ -705,14 +746,17 @@ func _notification(what: int) -> void:
 func _load() -> void:
 	var c := ConfigFile.new()
 	if c.load(SAVE_PATH) == OK:
-		realistic_water = c.get_value("settings", "realistic_water", false)
+		var previous := Water.Style.REALISTIC if c.get_value("settings", "realistic_water", false) else Water.Style.CARTOON
+		var value := int(c.get_value("settings", "water_style", previous))
+		if value >= 0 and value < Water.LABELS.size():
+			water_style = value as Water.Style
 		for m: String in best:
 			best[m] = int(c.get_value("best", m, 0))
 
 
 func _save() -> void:
 	var c := ConfigFile.new()
-	c.set_value("settings", "realistic_water", realistic_water)
+	c.set_value("settings", "water_style", water_style)
 	for m: String in best:
 		c.set_value("best", m, best[m])
 	c.save(SAVE_PATH)
