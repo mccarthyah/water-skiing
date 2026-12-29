@@ -5,6 +5,8 @@ extends MeshInstance3D
 
 var _mat := ShaderMaterial.new()
 var _tex: Array[ImageTexture] = []
+var _sun := Vector3(-0.52, 0.62, -0.58).normalized()
+var _sun_color := Color("fff2dc")
 var _front := 0
 var _seen := -1
 
@@ -50,13 +52,22 @@ func setup(waves: WaveField) -> void:
 	img.convert(Image.FORMAT_L8)
 	img.generate_mipmaps()
 	_mat.set_shader_parameter("cells", ImageTexture.create_from_image(img))
+	_mat.set_shader_parameter("sun_dir", _sun)
+	_mat.set_shader_parameter("sun_color", _sun_color)
 
 
 func _image(waves: WaveField) -> Image:
 	return Image.create_from_data(WaveField.LANE, WaveField.ROWS * 2, false, Image.FORMAT_RGBAF, waves.texture_bytes())
 
 
-func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4) -> void:
+func set_sun(dir: Vector3, color: Color) -> void:
+	_sun = dir.normalized()
+	_sun_color = color
+	_mat.set_shader_parameter("sun_dir", _sun)
+	_mat.set_shader_parameter("sun_color", _sun_color)
+
+
+func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, cam: Vector3) -> void:
 	if waves.steps != _seen:
 		_seen = waves.steps
 		_front = 1 - _front
@@ -67,3 +78,5 @@ func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4) -> voi
 	_mat.set_shader_parameter("travel", travel)
 	_mat.set_shader_parameter("clock", clock)
 	_mat.set_shader_parameter("rider_shadow", shadow)
+	_mat.set_shader_parameter("boat_shadow", boat_shadow)
+	_mat.set_shader_parameter("camera_pos", cam)

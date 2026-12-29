@@ -11,6 +11,13 @@ const TAU_200 := TAU / 200.0
 ## How hard the hull works the water; wake height scales with it
 const WAKE_BOARD := 3.5 ## 1.15 m crests at the rider
 const WAKE_SKI := 1.5
+## One sun for the sky, the water and the sky's own disc
+const SUN_DIR := Vector3(-0.5223, 0.6227, -0.5826) ## normalize(-0.52, 0.62, -0.58)
+const SUN_COLOR := Color("fff2dc")
+const SUN_ENERGY := 0.95
+const SKY_AMBIENT := 0.45
+const FOG_COLOR := Color(0.72, 0.91, 0.97)
+const FOG_DENSITY := 0.00002
 
 var waves := WaveField.new()
 var rider: Rider
@@ -24,6 +31,7 @@ var bot := Bot.new()
 
 var phase := Phase.MENU
 var mode := "wake"
+var practice_skis := false ## practice gear: true is water ski, false is wakeboard
 var water_speed := 10.0
 var travel := 0.0
 var distance := 0.0
@@ -35,11 +43,12 @@ var time_left := WAKE_TIME
 var lives := 3
 var buoys := 0
 var level := 0
-var best := {"wake": 0, "slalom": 0, "free": 0}
+var best := {"wake": 0, "slalom": 0, "free": 0, "practice": 0}
 var headless_test := false ## set by tests: no auto-pause or resolution changes
 var bot_override := false ## let the autopilot ride a scored run
 
 var _camera: Camera3D
+var _sun: DirectionalLight3D
 var _rope: MeshInstance3D
 var _rope_mesh := ImmediateMesh.new()
 var _spray: Array[CPUParticles3D] = []
@@ -65,6 +74,34 @@ func _ready() -> void:
 	_debug_start()
 
 
+## The sun lights the models, the water and the sky the same way. Shadows are
+## the one expensive part, so they are the first thing dropped on a slow device.
+func _build_sun() -> DirectionalLight3D:
+	var sun := DirectionalLight3D.new()
+	sun.light_color = SUN_COLOR
+	sun.light_energy = SUN_ENERGY
+	sun.shadow_enabled = true
+	sun.shadow_blur = 3.0
+	return sun
+
+
+## Placed once the tree exists, so look_at works on a node in the scene.
+func _build_sun_node() -> void:
+	_sun = _build_sun()
+	add_child(_sun)
+	_sun.position = SUN_DIR * 150.0
+	_sun.look_at(Vector3.ZERO, Vector3.UP)
+
+
+## Shadow of the boat on the water, offset along the sun. The water shader is
+## lit by hand, so it needs the blob spelled out rather than read from the
+## shadow map.
+func _boat_shadow() -> Vector4:
+	var h := maxf(boat.position.y + 0.7, 0.2)
+	var off := Vector2(-SUN_DIR.x, -SUN_DIR.z) * (h / SUN_DIR.y)
+	return Vector4(boat.position.x + off.x, boat.position.z + off.y, 2.6, 0.42)
+
+
 ## Debug shortcuts, e.g. ?mode=slalom&bot=1&skip=20 (seconds to fast-forward).
 func _debug_start() -> void:
 	if not OS.has_feature("web") or not str(JavaScriptBridge.eval("location.search")).contains("mode="):
@@ -74,6 +111,8 @@ func _debug_start() -> void:
 	if not best.has(arg.call("mode")):
 		return
 	_play(arg.call("mode"))
+	if arg.call("mode") == "practice":
+		practice_skis = arg.call("gear") == "ski"
 	bot_override = arg.call("bot") == "1"
 	var ticks := int(clampf(float(arg.call("skip")), 0.0, 130.0) * 60.0)
 	var began := Time.get_ticks_usec()
@@ -92,8 +131,13 @@ func _build_world() -> void:
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = SKY_AMBIENT
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	# Distance haze, so the shore and the water meet the sky
+	env.fog_enabled = true
+	env.fog_light_color = FOG_COLOR
+	env.fog_density = FOG_DENSITY
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -103,6 +147,8 @@ func _build_world() -> void:
 	water = Water.new()
 	add_child(water)
 	water.setup(waves)
+	water.set_sun(SUN_DIR, SUN_COLOR)
+	_build_sun_node()
 	boat = Boat.new()
 	add_child(boat)
 	course = Course.new()
@@ -140,7 +186,7 @@ func _build_world() -> void:
 	add_child(sfx)
 	hud = Hud.new()
 	add_child(hud)
-	hud.play_pressed.connect(_play)
+	hud.play_pressed.connect(_on_play_pressed)
 	hud.pause_pressed.connect(_pause)
 	hud.quit_pressed.connect(_to_menu)
 	hud.mute_pressed.connect(func() -> void:
@@ -239,17 +285,17 @@ func _start_ride(new_mode: String) -> void:
 	_respawn_in = -1.0
 	_finish_in = -1.0
 	bot = Bot.new()
-	var skis := mode == "slalom"
+	var skis := mode == "slalom" or practice_skis
 	_set_boat(13.0 if skis else 10.0)
 	rider.setup(skis, ROPES[0] if skis else 18.5)
-	course.start("slalom" if skis else "wake")
-	if skis:
+	course.start("slalom" if mode == "slalom" else "wake")
+	if mode == "slalom":
 		_next_pass(110.0)
 
 
 func _set_boat(speed: float) -> void:
 	water_speed = speed
-	waves.configure(speed, WAKE_SKI if mode == "slalom" else WAKE_BOARD)
+	waves.configure(speed, WAKE_SKI if (mode == "slalom" or practice_skis) else WAKE_BOARD)
 
 
 func _play(new_mode: String) -> void:
@@ -261,7 +307,7 @@ func _play(new_mode: String) -> void:
 	waves.warm_up(90)
 	phase = Phase.PLAYING
 	hud.show_play()
-	hud.toast("HIT IT!", {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Take it easy"}[mode], Hud.SUN)
+	hud.toast("HIT IT!", {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Take it easy", "practice": "Carve and jump, no clock"}[mode], Hud.SUN)
 
 
 func _pause() -> void:
@@ -277,6 +323,23 @@ func _resume() -> void:
 	hud.show_play()
 
 
+## A menu card press: practice asks for a gear first.
+func _on_play_pressed(m: String) -> void:
+	_ask_practice() if m == "practice" else _play(m)
+
+
+## Practice asks which gear to ride before the ride starts.
+func _ask_practice() -> void:
+	sfx.shot("click")
+	hud.ask("PRACTICE", "Pick your gear. No clock, no scores. Ramps and stars are out on the water.",
+		"BOARD", "SKI", _play_practice.bind(false), _play_practice.bind(true))
+
+
+func _play_practice(skis: bool) -> void:
+	practice_skis = skis
+	_play("practice")
+
+
 func _to_menu() -> void:
 	phase = Phase.MENU
 	sfx.quiet()
@@ -288,7 +351,7 @@ func _to_menu() -> void:
 func _game_over() -> void:
 	phase = Phase.OVER
 	sfx.quiet()
-	var record: bool = score > best[mode]
+	var record: bool = score > best[mode] and mode != "practice"
 	if record:
 		best[mode] = score
 		_save()
@@ -500,7 +563,7 @@ func _process(dt: float) -> void:
 		shadow.w = 0.75
 	elif rider.state == Rider.State.RIDING:
 		shadow.w = 0.4
-	water.sync(waves, travel, clock, shadow)
+	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera.global_position)
 	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
 	_draw_rope()
 	_drive_spray()
@@ -512,6 +575,7 @@ func _process(dt: float) -> void:
 			"wake": info = "%d:%02d" % [int(time_left) / 60, int(time_left) % 60]
 			"slalom": info = "Lives %d    Rope %.1f m    %d km/h" % [maxi(lives, 0), rider.rope_length, roundi(water_speed * 3.6)]
 			"free": info = "%.1f km" % (distance / 1000.0)
+			"practice": info = "%s   %.1f km" % [("SKI" if practice_skis else "BOARD"), distance / 1000.0]
 		hud.set_stats(score, info, combo)
 		var tip := ""
 		if distance < 260.0 and not hud.touch.used:
@@ -595,6 +659,9 @@ func _tune_resolution(dt: float) -> void:
 	var vp := get_viewport()
 	if _slow_for > 2.0 and vp.scaling_3d_scale > 0.5:
 		vp.scaling_3d_scale = maxf(vp.scaling_3d_scale - 0.15, 0.5)
+		_slow_for = 0.0
+	elif _slow_for > 4.0 and _sun.shadow_enabled:
+		_sun.shadow_enabled = false
 		_slow_for = 0.0
 
 

@@ -21,6 +21,7 @@ var _panel: Control
 var _panel_title: Label
 var _panel_body: Label
 var _panel_main: Button
+var _panel_alt: Button
 var _rotate: Control
 var _score: Label
 var _info: Label
@@ -32,6 +33,7 @@ var _best := {}
 var _mute_buttons: Array[Button] = []
 var _toast_tween: Tween
 var _panel_action := Callable()
+var _panel_alt_action := Callable()
 var _font: Font
 
 
@@ -85,7 +87,23 @@ func show_panel(title: String, body: String, button: String, action: Callable) -
 	_panel_title.text = title
 	_panel_body.text = body
 	_panel_main.text = button
+	_panel_alt.visible = false
 	_panel_action = action
+	touch.active = false
+	_panel_main.grab_focus()
+
+
+## Two-choice prompt: the main button and the alternate one each run their own
+## action. show_panel() hides the alternate button again.
+func ask(title: String, body: String, left: String, right: String, a: Callable, b: Callable) -> void:
+	_panel.visible = true
+	_panel_title.text = title
+	_panel_body.text = body
+	_panel_main.text = left
+	_panel_alt.text = right
+	_panel_alt.visible = true
+	_panel_action = a
+	_panel_alt_action = b
 	touch.active = false
 	_panel_main.grab_focus()
 
@@ -167,12 +185,14 @@ func _build_menu() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 26)
 	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	row.offset_top = -290
+	row.offset_top = -296
 	row.offset_bottom = -92
 	_menu.add_child(row)
-	_card(row, "wake", "WAKEBOARD", "Tricks and stars, 2 minutes", CORAL)
-	_card(row, "slalom", "WATER SKI", "Slalom buoys, 3 lives", Color("2f7fd6"))
-	_card(row, "free", "FREE RIDE", "No clock, just wake", Color("21a179"))
+	var w := _card_width()
+	_card(row, "wake", "WAKEBOARD", "Tricks, 2 minutes", CORAL, w)
+	_card(row, "slalom", "WATER SKI", "Slalom, 3 lives", Color("2f7fd6"), w)
+	_card(row, "free", "FREE RIDE", "No clock", Color("21a179"), w)
+	_card(row, "practice", "PRACTICE", "Board or ski", Color("8e63d6"), w, false)
 	var mute := _button("SOUND ON", INK, 20)
 	mute.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	mute.offset_left = -190
@@ -190,9 +210,16 @@ func _build_menu() -> void:
 	keys.offset_right = 800
 
 
-func _card(row: Control, mode: String, title: String, text: String, color: Color) -> void:
+## Cards shrink to the viewport, so four of them still fit a phone landscape.
+func _card_width() -> float:
+	var s := get_viewport().get_visible_rect().size
+	return minf(340.0, maxf((s.x - 80.0 - 26.0 * 3.0) / 4.0, 158.0))
+
+
+func _card(row: Control, mode: String, title: String, text: String, color: Color,
+		width: float, show_best := true) -> void:
 	var b := _button("", color, 30)
-	b.custom_minimum_size = Vector2(330, 198)
+	b.custom_minimum_size = Vector2(width, 200)
 	b.pressed.connect(func() -> void: play_pressed.emit(mode))
 	row.add_child(b)
 	var box := VBoxContainer.new()
@@ -200,7 +227,10 @@ func _card(row: Control, mode: String, title: String, text: String, color: Color
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(box)
-	for spec: Array in [[title, 38, Color.WHITE], [text, 20, Color.WHITE], ["", 20, SUN]]:
+	var specs := [[title, mini(38, width * 0.17), Color.WHITE], [text, 20, Color.WHITE]]
+	if show_best:
+		specs.append(["", 20, SUN])
+	for spec: Array in specs:
 		var l := _label(box, spec[0], spec[1], spec[2])
 		l.add_theme_constant_override("outline_size", 0)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -235,13 +265,22 @@ func _build_panel() -> void:
 	for l: Label in [_panel_title, _panel_body]:
 		l.add_theme_constant_override("outline_size", 0)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_panel_main = _button("", CORAL, 32)
-	_panel_main.custom_minimum_size.y = 84
-	_panel_main.pressed.connect(func() -> void: _panel_action.call())
-	box.add_child(_panel_main)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	box.add_child(row)
+	_panel_main = _button("", CORAL, 32)
+	_panel_main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel_main.custom_minimum_size.y = 84
+	_panel_main.pressed.connect(func() -> void: _panel_action.call())
+	row.add_child(_panel_main)
+	_panel_alt = _button("", CORAL, 32)
+	_panel_alt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel_alt.custom_minimum_size.y = 84
+	_panel_alt.pressed.connect(func() -> void: _panel_alt_action.call())
+	row.add_child(_panel_alt)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 18)
+	box.add_child(row2)
 	var quit := _button("MENU", INK, 24)
 	quit.pressed.connect(func() -> void: quit_pressed.emit())
 	var mute := _button("SOUND ON", INK, 24)
@@ -250,7 +289,7 @@ func _build_panel() -> void:
 	for b: Button in [quit, mute]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 68
-		row.add_child(b)
+		row2.add_child(b)
 
 
 func _build_rotate() -> void:

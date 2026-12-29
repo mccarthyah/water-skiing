@@ -173,8 +173,7 @@ func _far_hills() -> void:
 func _make_clouds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12
-	var m := _haze_free(Color("ffffff"))
-	m.set_shader_parameter("shade_tint", Vector3(0.72, 0.86, 0.95))
+	var m := _haze_free(Color.WHITE)
 	for i in 9:
 		var c := Node3D.new()
 		add_child(c)
@@ -186,8 +185,9 @@ func _make_clouds() -> void:
 			b.material_override = m
 
 
-func _haze_free(color: Color) -> ShaderMaterial:
-	var m := Toon.mat(color, false).duplicate() as ShaderMaterial
-	m.set_shader_parameter("haze_start", 2000.0)
-	m.set_shader_parameter("haze_end", 3000.0)
+## Far hills and clouds are drawn against the sky, so the distance haze is left
+## to their own colour rather than the scene fog.
+func _haze_free(color: Color) -> StandardMaterial3D:
+	var m := Toon.mat(color, false)
+	m.disable_fog = true
 	return m

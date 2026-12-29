@@ -31,6 +31,7 @@ func _initialize() -> void:
 	game.set_process(false)
 	seed(7) # after Game._ready, which randomizes
 	_test_wakeboard(game)
+	_test_practice(game)
 	_test_slalom(game)
 	_test_kicker(game)
 	_test_failures(game)
@@ -130,8 +131,46 @@ func _test_wakeboard(game: Game) -> void:
 	game.rider.wiped_out.disconnect(on_fall)
 
 
+func _test_practice(game: Game) -> void:
+	print("Practice, both gears")
+	seed(7)
+	var board := 0.0
+	var ski := 0.0
+	for skis in [false, true]:
+		game.practice_skis = skis
+		game._start_ride("practice")
+		game.waves.reset()
+		game.waves.warm_up(90)
+		game.phase = Game.Phase.PLAYING
+		var crest := _crest(game.waves, 18.0)
+		if skis:
+			ski = crest.y
+		else:
+			board = crest.y
+		check(game.rider.skis == skis, "practice rides %s" % ("water skis" if skis else "a wakeboard"))
+		check(absf(game.water_speed - (13.0 if skis else 10.0)) < 0.01, "practice boat speed matches the gear")
+		check(game.time_left == Game.WAKE_TIME, "practice has no clock")
+		check(game.mode == "practice", "practice stays in practice")
+		var landed := {"n": 0}
+		var on_land := func(_i: Dictionary) -> void: landed.n += 1
+		game.rider.landed.connect(on_land)
+		var n := 0
+		var finite := true
+		while game.phase == Game.Phase.PLAYING and n < 60 * 60:
+			_tick(game, "practice")
+			finite = finite and game.rider.pos.is_finite() and game.rider.vel.is_finite()
+			n += 1
+		game.rider.landed.disconnect(on_land)
+		check(finite, "practice %s stays finite" % ("ski" if skis else "board"))
+		check(landed.n >= 5, "practice %s lands its jumps (%d)" % [("ski" if skis else "board"), landed.n])
+	check(board > 1.0, "practice board wake is the big one (%.2f m)" % board)
+	check(ski > 0.35, "practice ski wake is the smaller one (%.2f m)" % ski)
+	check(board > ski * 1.8, "the gear choice changes the water")
+
+
 func _test_slalom(game: Game) -> void:
 	print("Slalom with bot")
+	seed(7)
 	game._start_ride("slalom")
 	game.waves.reset()
 	game.waves.warm_up(90)

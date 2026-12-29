@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled;
 
 // Height and foam from WaveField. See wave_field.gd for the packed layout.
+// The water is lit by hand from the same sun that lights the models, so the
+// shader keeps its own sky, haze and sparkle.
 uniform sampler2D field_prev : filter_nearest, repeat_disable;
 uniform sampler2D field_cur : filter_nearest, repeat_disable;
 uniform sampler2D cells : filter_linear_mipmap, repeat_enable;
@@ -9,6 +11,10 @@ uniform float phase = 0.0;
 uniform float travel = 0.0; // metres travelled, wrapped at 200
 uniform float clock = 0.0;
 uniform vec4 rider_shadow = vec4(0.0, 0.0, 1.0, 0.0); // x, z, radius, opacity
+uniform vec4 boat_shadow = vec4(0.0, 0.0, 1.0, 0.0);
+uniform vec3 camera_pos = vec3(0.0, 3.0, 25.0);
+uniform vec3 sun_dir = vec3(-0.52, 0.62, -0.58);
+uniform vec3 sun_color = vec3(1.0, 0.95, 0.86);
 uniform vec3 deep : source_color = vec3(0.03, 0.42, 0.63);
 uniform vec3 mid : source_color = vec3(0.07, 0.60, 0.77);
 uniform vec3 light : source_color = vec3(0.30, 0.80, 0.88);
@@ -17,6 +23,7 @@ uniform vec3 haze : source_color = vec3(0.72, 0.91, 0.97);
 varying float v_h;
 varying float v_foam;
 varying float v_shade;
+varying vec3 v_normal;
 varying vec3 v_pos;
 
 const int LANE = 20;
@@ -66,6 +73,7 @@ void vertex() {
 	v_h = h;
 	vec3 n = normalize(vec3(-grad.x, 1.0, -grad.y));
 	v_shade = dot(n, normalize(vec3(-0.75, 0.45, 0.5))) - 0.42;
+	v_normal = n;
 	v_pos = p;
 	VERTEX = p;
 	NORMAL = n;
@@ -78,19 +86,35 @@ void fragment() {
 	float n2 = texture(cells, w * 0.2 - vec2(0.0, clock * 0.02)).r;
 	float detail = (n1 - 0.5) * 0.16 + (n2 - 0.5) * 0.08;
 
-	// Three flat tones, chosen by how the surface faces the sun
-	float t = v_shade * 1.25 + v_h * 0.35 + detail + 0.18;
+	vec3 n = normalize(v_normal);
+	float diff = clamp(dot(n, normalize(sun_dir)), 0.0, 1.0);
+	// Faces turned away from the sun fall into shadow, lit by the sky
+	float band = smoothstep(-0.05, 0.10, diff);
+	vec3 shade = mix(vec3(0.30, 0.42, 0.58), vec3(1.0), band);
+
+	// Tone chosen by height and chop; facing is handled by the light above
+	float t = diff * 0.25 + v_h * 0.35 + detail + 0.18;
 	float aa = fwidth(t) + 0.012;
 	vec3 col = mix(deep, mid, smoothstep(0.10 - aa, 0.10 + aa, t));
 	col = mix(col, light, smoothstep(0.42 - aa, 0.42 + aa, t));
+	col = col * shade + vec3(0.15, 0.25, 0.33) * (1.0 - band);
+	// Warm light on the sunward faces
+	col += sun_color * smoothstep(0.55, 1.0, diff) * 0.22;
+
+	// Grazing angles pick up the sky
+	vec3 view = normalize(camera_pos - v_pos);
+	float fres = pow(1.0 - clamp(dot(view, n), 0.0, 1.0), 3.0);
+	col = mix(col, vec3(0.62, 0.80, 0.92), fres * 0.45 * (0.55 + 0.45 * band));
 
 	// Sun glints
 	float glint = texture(cells, w * vec2(0.35, 0.13) + vec2(0.0, clock * 0.03)).r;
-	col = mix(col, vec3(1.0), smoothstep(0.93, 0.97, glint + v_shade * 0.22) * 0.42 * smoothstep(100.0, 25.0, dist));
+	col = mix(col, vec3(1.0), smoothstep(0.93, 0.97, glint + diff * 0.22) * 0.42 * smoothstep(100.0, 25.0, dist));
 
-	// Contact shadow, so height above the water can be judged
+	// Contact shadows, so height above the water can be judged
 	vec2 sd = (v_pos.xz - rider_shadow.xy) / rider_shadow.z;
 	col = mix(col, deep * 0.55, smoothstep(1.0, 0.85, length(sd)) * rider_shadow.w);
+	vec2 bd = (v_pos.xz - boat_shadow.xy) / boat_shadow.z;
+	col = mix(col, deep * 0.5, smoothstep(1.0, 0.85, length(bd)) * boat_shadow.w);
 
 	// Foam: threshold cellular noise against the foam density
 	float lace = n2 * 0.6 + texture(cells, w * 0.45).r * 0.4;

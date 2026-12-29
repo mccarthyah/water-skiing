@@ -1,20 +1,23 @@
 class_name Toon
 extends RefCounted
-## Small kit for building cel-shaded low-poly models in code.
+## Small kit for building the low-poly models in code. Materials are lit by the
+## scene's sun, with vertex colours as albedo and an ink outline on top.
 
-const TOON := preload("res://shaders/toon.gdshader")
 const OUTLINE := preload("res://shaders/outline.gdshader")
 
 static var _cache := {}
 
 
-static func mat(color: Color, outline := true) -> ShaderMaterial:
+static func mat(color: Color, outline := true) -> StandardMaterial3D:
 	var key := [color, outline]
 	if _cache.has(key):
 		return _cache[key]
-	var m := ShaderMaterial.new()
-	m.shader = TOON
-	m.set_shader_parameter("tint", color)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.vertex_color_use_as_albedo = true
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	m.roughness = 0.62
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if outline:
 		var o := ShaderMaterial.new()
 		o.shader = OUTLINE
@@ -76,11 +79,12 @@ static func place(node: Node3D, a: Vector3, b: Vector3, extra := 0.08) -> void:
 	node.transform = Transform3D(Basis(x, y * (l + extra), x.cross(y)), (a + b) * 0.5)
 
 
-## Closed skin over a list of equal-length rings, flat shaded.
-static func loft(rings: Array, colors: Array, cap_color := Color.WHITE) -> ArrayMesh:
+## Closed skin over a list of equal-length rings. Smooth by default, so a hull
+## or ramp keeps its curve under the light; pass flat for crisp-edged shapes.
+static func loft(rings: Array, colors: Array, cap_color := Color.WHITE, smooth := true) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
+	st.set_smooth_group(1 if smooth else -1)
 	var n: int = rings[0].size()
 	for r in rings.size() - 1:
 		var mid := (_centre(rings[r]) + _centre(rings[r + 1])) * 0.5
@@ -124,4 +128,4 @@ static func plank(length: float, width: float, rocker: float, twin_tip: bool) ->
 		var y := rocker * pow(absf(tip), 2.6)
 		var z := t * length * 0.5
 		rings.append([Vector3(-w, y, z), Vector3(w, y, z), Vector3(w, y + 0.045, z), Vector3(-w, y + 0.045, z), Vector3(-w, y, z)])
-	return loft(rings, [Color.WHITE])
+	return loft(rings, [Color.WHITE], Color.WHITE, false)

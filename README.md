@@ -1,7 +1,8 @@
 # Wake Riders
 
-Cartoon water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in
-the browser on phones (landscape) and desktop.
+Water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in the
+browser on phones (landscape) and desktop. The water is lit and shaded like a
+real lake; the rider, boat and shoreline are lit by a sun with shadows.
 
 **Play:** https://mccarthyah.github.io/water-skiing/ (published on every push to
 `main` or an `arena/**` branch; the latest push wins)
@@ -11,6 +12,7 @@ the browser on phones (landscape) and desktop.
 | Wakeboard | Two minutes of tricks, stars and kickers. Landing tricks builds a multiplier. |
 | Water Ski | Pass outside each buoy. Every full pass shortens the rope and speeds up the boat. Three lives. |
 | Free Ride | Wakeboarding with no clock. |
+| Practice | Pick a wakeboard or water skis, then ride the open water with no clock and no scores. |
 
 ## Controls
 
@@ -36,9 +38,23 @@ field, so waves cannot curl over; spray and breaking foam are effects on top.
 The rider (`scripts/rider.gd`) is a point mass with hull lift along the local
 water slope, fin grip across the board, drag, and a stiff rope that can only pull.
 
+## How it is lit
+
+One sun (`Game.SUN_DIR`, `SUN_COLOR`, `SUN_ENERGY`) lights everything, and the
+same direction puts the disc in the sky, so the light comes from the sun you can
+see. `DirectionalLight3D` in `Game._build_sun()` casts the shadows; the water
+shader computes the same lighting from the height field's analytic normals, plus
+sky fill, sun glints and a fresnel term at grazing angles, and breaks foam on
+the steep lip of each wave. Models use lit materials with vertex colours as
+albedo and an ink outline on top (`scripts/toon.gd`), and the lofted hulls and
+ramps are smooth-shaded so the light travels over them. Shadows are the first
+thing dropped if a device cannot hold the frame rate.
+
 Good places to start tuning:
 
 - Wake size: `Game.WAKE_BOARD` and `Game.WAKE_SKI`; boat speed: `Game._set_boat()`
+- Light and shadows: `Game.SUN_DIR`, `SUN_COLOR`, `SUN_ENERGY`, `SKY_AMBIENT`; foam and water colours: `shaders/water.gdshader`
+- Practice gear (wakeboard or water skis): `Game.practice_skis`, set by the menu
 - Pop, spin and flip speed, landing tolerance: top of `rider.gd`, `_ride()`
 - Rope lengths: `Game.ROPES`; buoy width and kicker shape: top of `course.gd`
 
@@ -54,5 +70,5 @@ Open the folder in Godot 4.8, or from a shell:
 the export uses. Single-threaded matters: GitHub Pages cannot send the headers
 that threaded builds need.
 
-Debug links: `?mode=wake|slalom|free`, plus `&bot=1` for autopilot and
-`&skip=20` to fast-forward 20 seconds.
+Debug links: `?mode=wake|slalom|free|practice`, plus `&gear=ski` for a ski
+practice ride, `&bot=1` for autopilot and `&skip=20` to fast-forward 20 seconds.
