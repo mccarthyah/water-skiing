@@ -4,11 +4,14 @@ extends Node3D
 
 var tower_tip := Vector3(0, 2.35, 0.1)
 var _body: Node3D
+var _original: Node3D
+var _sport: Node3D
 var _t := 0.0
 
 
 func _ready() -> void:
 	_body = Node3D.new()
+	_original = _body
 	add_child(_body)
 	# half width, keel y, chine y, gunwale y at each station
 	var stations := [
@@ -65,6 +68,23 @@ func _crew(at: Vector3, shirt: Color, hair: Color, yaw: float) -> void:
 	Toon.add(n, Toon.ball(0.18, 0.8), hair, Vector3(0, 0.76, 0.04))
 	for x: float in [-1.0, 1.0]:
 		Toon.place(Toon.limb(n, 0.05, Color("f2b48c")), Vector3(x * 0.2, 0.36, 0), Vector3(x * 0.16, 0.2, -0.36))
+
+
+func set_realistic(active: bool) -> void:
+	if active and not _sport:
+		_sport = Node3D.new()
+		add_child(_sport)
+		SportBoat.build(_sport)
+	var next := _sport if active else _original
+	if next != _body:
+		next.transform = _body.transform
+		_body.hide()
+		next.show()
+		_body = next
+
+
+func tow_point(anchor: Vector3) -> Vector3:
+	return _body.transform * anchor
 
 
 ## A planing hull heaves and trims a little as it crosses the chop.

@@ -1,7 +1,6 @@
 class_name RiderModel
 extends Node3D
-## Procedurally posed cartoon rider. Joints are solved every frame from the
-## physics state; limbs are capsules stretched between joints.
+## Both rider models share the same joints, solved from the physics state.
 
 const SKIN := Color("f2b48c")
 const SUIT := Color("23344d")
@@ -9,6 +8,7 @@ const VEST := Color("ff5a5f")
 const TRIM := Color("ffd84a")
 
 var handle := Vector3(0, 1, 17)
+var realistic := false
 
 var _parts := {}
 var _boards: Array[Node3D] = []
@@ -18,8 +18,18 @@ var _chest_dir := Vector3.FORWARD
 var _t := 0.0
 
 
+func set_realistic(active: bool, rider: Rider) -> void:
+	if realistic == active:
+		return
+	realistic = active
+	if not _parts.is_empty():
+		build(_skis)
+		pose(rider, 0.0) # The regular pose update may be paused.
+
+
 func build(skis: bool) -> void:
 	for c in get_children():
+		c.hide()
 		c.queue_free()
 	_parts.clear()
 	_boards.clear()
@@ -29,7 +39,9 @@ func build(skis: bool) -> void:
 		var holder := Node3D.new()
 		add_child(holder)
 		_boards.append(holder)
-		if skis:
+		if realistic:
+			Athlete.board(holder, skis)
+		elif skis:
 			Toon.add(holder, Toon.plank(1.75, 0.2, 0.26, false), Color("ffd84a"))
 			Toon.add(holder, Toon.box(Vector3(0.1, 0.012, 0.85)), Color("ff5a5f"), Vector3(0, 0.05, 0.1), Vector3.ZERO, false)
 		else:
@@ -37,6 +49,9 @@ func build(skis: bool) -> void:
 			Toon.add(holder, Toon.box(Vector3(0.42, 0.012, 0.13)), Color("ffffff"), Vector3(0, 0.052, 0), Vector3.ZERO, false)
 			Toon.add(holder, Toon.box(Vector3(0.36, 0.012, 0.1)), Color("ff5a5f"), Vector3(0, 0.075, 0.52), Vector3(-9, 0, 0), false)
 			Toon.add(holder, Toon.box(Vector3(0.36, 0.012, 0.1)), Color("ff5a5f"), Vector3(0, 0.075, -0.52), Vector3(9, 0, 0), false)
+	if realistic:
+		Athlete.build(self, _parts)
+		return
 	for s: String in ["l", "r"]:
 		_parts["foot_" + s] = Toon.add(self, Toon.box(Vector3(0.14, 0.13, 0.28)), SUIT)
 		_parts["shin_" + s] = Toon.limb(self, 0.07, SKIN)
@@ -98,7 +113,12 @@ func pose(r: Rider, dt: float) -> void:
 		var at := base + b * (Vector3(sgn * 0.17, 0, 0.08 - sgn * 0.12) if _skis else Vector3(0, 0, sgn * 0.27))
 		if _skis:
 			_boards[i].transform = Transform3D(roll * b, at + Vector3(0, 0.02 + sgn * r.edge * 0.05, 0))
-		feet.append(at + (roll * b).y * 0.12)
+		if realistic:
+			# Keep the boot soles on the bindings as each ski banks separately.
+			var mount := _boards[i].position if _skis else at + Vector3.UP * 0.02
+			feet.append(mount + (roll * b).y * (0.103 if _skis else 0.111))
+		else:
+			feet.append(at + (roll * b).y * 0.12)
 	if not _skis:
 		_boards[0].transform = Transform3D(roll * b, base + Vector3(0, 0.02, 0))
 
@@ -128,7 +148,8 @@ func pose(r: Rider, dt: float) -> void:
 		var knee := _joint(hip, feet[i], 0.42, 0.42, bend)
 		Toon.place(_parts["thigh_" + s], hip, knee)
 		Toon.place(_parts["shin_" + s], knee, feet[i])
-		_parts["foot_" + s].transform = Transform3D(roll * b * (Basis.IDENTITY if _skis else Basis(Vector3.UP, -1.2)), feet[i])
+		var boot_angle := PI * 0.5 + sgn * 0.21 if realistic else -1.2
+		_parts["foot_" + s].transform = Transform3D(roll * b * (Basis.IDENTITY if _skis else Basis(Vector3.UP, boot_angle)), feet[i])
 		var shoulder := chest + across * sgn * 0.21 + up * 0.02
 		var hand := handle + across * sgn * 0.12
 		if fallen:
@@ -141,11 +162,16 @@ func pose(r: Rider, dt: float) -> void:
 		Toon.place(_parts["upper_" + s], shoulder, elbow, 0.05)
 		Toon.place(_parts["fore_" + s], elbow, hand, 0.04)
 		_parts["hand_" + s].position = hand
-	Toon.place(_parts["torso"], hips, chest + up * 0.04, 0.16)
-	Toon.place(_parts["belt"], hips - spine * 0.04, hips + spine * 0.1, 0.1)
+	if realistic:
+		var back := across.cross(spine).normalized()
+		_parts.torso.transform = Transform3D(Basis(spine.cross(back), spine, back), hips)
+	else:
+		Toon.place(_parts["torso"], hips, chest + up * 0.04, 0.16)
+		Toon.place(_parts["belt"], hips - spine * 0.04, hips + spine * 0.1, 0.1)
 	var look := (to_boat if not flying and not fallen else _chest_dir)
 	var hz := -(look - spine * look.dot(spine)).normalized()
-	_parts["head"].transform = Transform3D(Basis(spine.cross(hz), spine, hz), chest + spine * 0.36 + to_boat * 0.03)
+	var neck := 0.247 if realistic else 0.36
+	_parts["head"].transform = Transform3D(Basis(spine.cross(hz), spine, hz), chest + spine * neck + to_boat * 0.03)
 	Toon.place(_parts["bar"], handle - across * 0.2, handle + across * 0.2, 0.0)
 
 

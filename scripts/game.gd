@@ -253,7 +253,12 @@ func _blend_water(weights: Vector4) -> void:
 	_style_weights = weights
 	water.set_style(weights, _camera)
 	var realistic := weights.z
-	scenery.set_realistic(realistic >= 0.5, water.turbulence)
+	var detailed := realistic >= 0.5
+	scenery.set_realistic(detailed, water.turbulence)
+	boat.set_realistic(detailed)
+	rider.model.set_realistic(detailed, rider)
+	course.set_realistic(detailed)
+	_environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if detailed else Environment.REFLECTION_SOURCE_DISABLED
 	_sky.set_shader_parameter("alpine", realistic)
 	var night := weights.w
 	course.set_night(night)
@@ -642,6 +647,8 @@ func _process(dt: float) -> void:
 	elif rider.state == Rider.State.RIDING:
 		shadow.w = 0.4
 	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
+	# Both endpoints must use this frame's boat trim and hand positions.
+	rider.model.pose(rider, dt)
 	_draw_rope()
 	_drive_spray()
 	_move_camera(dt)
@@ -665,7 +672,7 @@ func _process(dt: float) -> void:
 
 func _draw_rope() -> void:
 	_rope_mesh.clear_surfaces()
-	var a := rider.anchor + Vector3(0, boat.position.y, 0)
+	var a := boat.tow_point(rider.anchor)
 	var b := rider.handle_point()
 	if rider.state == Rider.State.FALLEN:
 		# Loose handle skips along behind the boat

@@ -48,6 +48,9 @@ func _test_water_styles(game: Game) -> void:
 	var position := game.rider.pos
 	var steps := game.waves.steps
 	var surface := game.surface(3.5, 18.0)
+	var ramp := game.course._ramp_node()
+	game.course._add("ramp", 7.4, 0.0, ramp)
+	var height := game.course.ramp_height(7.4, 0.0)
 	for style in Water.LABELS.size():
 		game.water_style = style as Water.Style
 		game._apply_water_style()
@@ -62,8 +65,22 @@ func _test_water_styles(game: Game) -> void:
 		var alpine := style == Water.Style.REALISTIC
 		var showing := game.scenery._alpine != null and game.scenery._alpine.visible
 		check(showing == alpine and game.scenery._drawn.visible != alpine, "scenery matches " + Water.LABELS[style])
+		check(game.rider.model.realistic == alpine and game.boat._original.visible != alpine
+			and game.boat._body.visible, "rider and boat match " + Water.LABELS[style])
+		check(ramp.get_node("Deck" if alpine else "Painted").visible
+			and game.course.ramp_height(7.4, 0.0) == height, "ramp changes style in place")
+		if alpine:
+			var next := game.course._ramp_node()
+			check(next.get_node("Deck").mesh == ramp.get_node("Deck").mesh, "new ramps share the detailed deck")
+			next.free()
 	check(game.water._reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "mirror disabled after leaving Realistic")
 	check(game.waves.steps == steps and game.surface(3.5, 18.0) == surface and game.rider.pos == position, "style leaves the ride intact")
+	game.water_style = Water.Style.REALISTIC
+	game._apply_water_style(false)
+	game._start_ride("slalom")
+	game.rider.model.pose(game.rider, DT)
+	check(game.rider.model._boards.size() == 2 and game.rider.model._parts.torso.transform.is_finite(),
+		"Realistic skier uses both skis and poses after gear change")
 	game.water_style = Water.Style.CARTOON
 	game._apply_water_style(false)
 

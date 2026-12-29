@@ -21,6 +21,8 @@ var _pattern := 0
 var _t := 0.0
 var _markers := {}
 var _night := 0.0
+var _realistic := false
+var _deck_mesh: Mesh
 
 
 ## Keep the rope and course markers readable against dark water. Duplicate
@@ -40,6 +42,15 @@ func set_night(amount: float) -> void:
 	_night = amount
 	for material: StandardMaterial3D in _markers.values():
 		material.emission_energy_multiplier = amount * 0.84
+
+
+func set_realistic(active: bool) -> void:
+	if _realistic == active:
+		return
+	_realistic = active
+	for it in items:
+		if it.type == "ramp":
+			_style_ramp(it.node)
 
 
 func start(new_mode: String) -> void:
@@ -130,8 +141,12 @@ func ramp_height(x: float, z: float) -> float:
 		if it.type == "ramp" and absf(x - it.x) < RAMP_WIDTH * 0.5:
 			var t: float = (it.z + RAMP_LEN * 0.5 - z) / RAMP_LEN
 			if t > 0.0 and t < 1.0:
-				return -0.1 + (RAMP_HEIGHT + 0.1) * pow(t, 1.35)
+				return _deck_height(t)
 	return -99.0
+
+
+static func _deck_height(t: float) -> float:
+	return -0.1 + (RAMP_HEIGHT + 0.1) * pow(t, 1.35)
 
 
 func _bob(it: Dictionary) -> float:
@@ -189,11 +204,78 @@ func _buoy(color: Color, radius: float) -> Node3D:
 
 
 func _ramp_node() -> Node3D:
+	var root := Node3D.new()
+	_style_ramp(root)
+	return root
+
+
+func _style_ramp(root: Node3D) -> void:
+	var drawn := root.get_node_or_null("Painted")
+	var deck := root.get_node_or_null("Deck")
+	if _realistic and not deck:
+		if not _deck_mesh:
+			_deck_mesh = _floating_ramp()
+		deck = MeshInstance3D.new()
+		deck.mesh = _deck_mesh
+		deck.name = "Deck"
+		root.add_child(deck)
+	elif not _realistic and not drawn:
+		drawn = _painted_ramp()
+		drawn.name = "Painted"
+		root.add_child(drawn)
+	if deck:
+		deck.visible = _realistic
+	if drawn:
+		drawn.visible = not _realistic
+
+
+func _floating_ramp() -> Mesh:
+	var m := ModelMesh.new()
+	var steel := Color("8897a0")
+	var orange := Color("e74b16")
+	var rubber := Color("1a2e3c")
+	var white := Color("f6f3e7")
+	var w := RAMP_WIDTH * 0.5
+	# Lay the panels along exactly the same curve as the collision surface.
+	for i in 16:
+		var t := i / 16.0
+		var y := _deck_height(t)
+		var rise := _deck_height(t + 1.0 / 16.0) - y
+		var run := RAMP_LEN / 16.0
+		var length := Vector2(run, rise).length()
+		var rot := Vector3(atan2(rise, run), 0, 0)
+		var normal := Basis.from_euler(rot).y
+		var centre := Vector3(0, y + rise * 0.5, RAMP_LEN * (0.5 - t) - run * 0.5)
+		m.box(centre - normal * 0.072, Vector3(RAMP_WIDTH - 0.08, 0.144, length + 0.003), rubber, rot)
+		var paint := Color("a4aeb1") if i % 2 else Color("98a3a9")
+		m.box(centre, Vector3(RAMP_WIDTH - 0.34, 0.015, length - 0.006), paint, rot)
+		for s: float in [-1, 1]:
+			m.box(centre + Vector3(s * (w - 0.09), -0.057, 0), Vector3(0.18, 0.14, length), orange, rot)
+			m.box(centre + Vector3(s * (w - 0.28), 0.013, 0), Vector3(0.062, 0.012, length), white, rot)
+			if i in [6, 10, 14]:
+				var arrow := Basis.from_euler(rot) * Basis(Vector3.UP, s * 0.96)
+				m.box(centre + Vector3(s * 0.307, 0.023, 0), Vector3(0.132, 0.016, 0.78), orange, arrow.get_euler())
+	for s: float in [-1, 1]:
+		var x := s * (w - 0.22)
+		m.box(Vector3(x, -0.063, -0.76), Vector3(0.41, 0.41, 4.12), rubber)
+		m.box(Vector3(x, 0.104, -0.76), Vector3(0.43, 0.061, 4.12), orange)
+		for i in range(3, 9):
+			var t := i / 8.0
+			var foot := Vector3(x, 0.085, RAMP_LEN * (0.5 - t))
+			var top := Vector3(x, _deck_height(t) - 0.1, foot.z)
+			m.rail(foot, top, 0.058, steel)
+			m.rail(foot + Vector3.BACK * RAMP_LEN / 8.0, top, 0.038, steel)
+			if i % 2 == 0:
+				m.rail(top, Vector3(0, 0.1, top.z), 0.036, steel)
+	return m.bake(0.56)
+
+
+func _painted_ramp() -> Node3D:
 	var n := Node3D.new()
 	var rings := []
 	for i in 7:
 		var t := i / 6.0
-		var y := -0.1 + (RAMP_HEIGHT + 0.1) * pow(t, 1.35)
+		var y := _deck_height(t)
 		var z := RAMP_LEN * (0.5 - t)
 		var w := RAMP_WIDTH * 0.5
 		rings.append([Vector3(-w, -0.4, z), Vector3(w, -0.4, z), Vector3(w, y, z), Vector3(w * 0.72, y, z), Vector3(-w * 0.72, y, z), Vector3(-w, y, z), Vector3(-w, -0.4, z)])
@@ -202,5 +284,5 @@ func _ramp_node() -> Node3D:
 		var t := 0.3 + i * 0.2
 		for s: float in [-1.0, 1.0]:
 			Toon.add(n, Toon.box(Vector3(0.75, 0.04, 0.2)), Color("ff5a5f"),
-				Vector3(s * 0.26, -0.06 + (RAMP_HEIGHT + 0.1) * pow(t, 1.35), RAMP_LEN * (0.5 - t)), Vector3(17, s * -35, 0), false)
+				Vector3(s * 0.26, _deck_height(t) + 0.04, RAMP_LEN * (0.5 - t)), Vector3(17, s * -35, 0), false)
 	return n

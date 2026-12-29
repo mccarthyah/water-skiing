@@ -142,7 +142,7 @@ func _populate(chunk: Node3D, shore: Scenery, index: int) -> void:
 		for i in 150:
 			var z := _rng.randf_range(-40.0, 40.0)
 			var d := _rng.randf_range(5.0, 78.0)
-			if cabin and absf(z) < 6.0:
+			if cabin and absf(z) < 9.0:
 				d += 20.0
 			var x := shore._bank(z0 + z, side) + d
 			var y := shore._ground(z0 + z, d, side) - 0.6
@@ -158,6 +158,8 @@ func _populate(chunk: Node3D, shore: Scenery, index: int) -> void:
 		for i in 48:
 			var z := _rng.randf_range(-40.0, 40.0)
 			var d := _rng.randf_range(0.7, 5.1)
+			if cabin and absf(z) < 2.8:
+				z += 6.0
 			var x := shore._bank(z0 + z, side) + d
 			var y := shore._ground(z0 + z, d, side)
 			var r := _rng.randf_range(0.44, 2.9)

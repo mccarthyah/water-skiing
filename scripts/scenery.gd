@@ -133,15 +133,14 @@ func _cabin(c: Node3D, side: float, index: int, alpine := false) -> void:
 	n.position = Vector3(side * (x + 11.0), _ground(z0, 11.0, side) - 0.3, 0)
 	n.rotation.y = side * -PI / 2.0
 	c.add_child(n)
-	var timber := Color("915634") if alpine else Color("d9824f")
-	var tiles := Color("46464a") if alpine else Color("b8433f")
-	Toon.add(n, Toon.box(Vector3(6, 3, 5)), timber, Vector3(0, 1.5, 0), Vector3.ZERO, not alpine)
+	if alpine:
+		n.position.y += 0.64
+		LakeHouse.build(n, n.position.y)
+		return
+	Toon.add(n, Toon.box(Vector3(6, 3, 5)), Color("d9824f"), Vector3(0, 1.5, 0))
 	var roof := PrismMesh.new()
 	roof.size = Vector3(7.2, 2.4, 6)
-	Toon.add(n, roof, tiles, Vector3(0, 4.2, 0), Vector3.ZERO, not alpine)
-	if alpine:
-		Toon.add(n, Toon.box(Vector3(0.75, 2.8, 0.8)), Color("6e6358"), Vector3(1.65, 4.45, -1.4), Vector3.ZERO, false)
-		Toon.add(n, Toon.box(Vector3(6.2, 0.19, 5.3)), Color("e4cba5"), Vector3(0, 2.91, 0), Vector3.ZERO, false)
+	Toon.add(n, roof, Color("b8433f"), Vector3(0, 4.2, 0))
 	Toon.add(n, Toon.box(Vector3(1.1, 1.9, 0.1)), Color("6d3f2a"), Vector3(0, 0.95, 2.55))
 	for w: float in [-1.9, 1.9]:
 		Toon.add(n, Toon.box(Vector3(1.0, 1.0, 0.1)), Color("bdeffa"), Vector3(w, 1.7, 2.55))

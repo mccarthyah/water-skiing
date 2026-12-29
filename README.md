@@ -78,6 +78,12 @@ select it. Distant ridges stay on the horizon while the pines, reeds and
 boulders move with the banks. The other styles keep the original scenery.
 Both landscapes use the same shoreline and dock locations.
 
+Realistic also swaps in the timber lodge, sport towboat, floating ramp and
+adult rider models. The changes happen halfway through the water transition.
+Both riders share the joint solver in `scripts/rider_model.gd`. Ramp panels
+follow the same height curve as the launch physics in `scripts/course.gd`.
+`scripts/model_mesh.gd` combines the details on each rigid part into one mesh.
+
 The [Wobble FX water lab](https://github.com/dxu/wobble-fx/tree/main/stylized-water)
 inspired the style transitions, surface patterns and spray.
 

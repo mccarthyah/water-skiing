@@ -314,7 +314,3 @@ func body_basis() -> Basis:
 
 func handle_point() -> Vector3:
 	return model.handle
-
-
-func _process(dt: float) -> void:
-	model.pose(self, dt)
