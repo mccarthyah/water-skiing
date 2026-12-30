@@ -67,9 +67,11 @@ func pose(r: Rider, b: Basis, base: Vector3, lean: Vector3, boards: Array[Node3D
 	for i in 2:
 		var s := "l" if i == 0 else "r"
 		var side := -1.0 if i == 0 else 1.0
-		var board := boards[i] if r.skis else boards[0]
+		var board := boards[i] if r.gear == Rider.Gear.SKIS else boards[0]
 		var hip := hips + pelvis.x * side * 0.1
 		var foot := board.transform * (Vector3.UP * 0.1 if r.skis else Vector3(0, 0.105, -side * 0.27))
+		if r.gear == Rider.Gear.SLALOM:
+			foot = board.transform * Vector3(0, 0.129, 0.03 + side * 0.19)
 		var yaw := -side * 0.047 if r.skis else PI * 0.5 - side * 0.21
 		var boot := board.basis * Basis(Vector3.UP, yaw)
 		var knee := RiderModel.solve_joint(hip, foot, 0.42, 0.42, -boot.z + pelvis.x * side * 0.18)
@@ -121,6 +123,12 @@ func limb(key: StringName, a: Vector3, b: Vector3, lateral: Vector3) -> Basis:
 	var frame := Basis(y.cross(z), y, z)
 	joint(key, a, frame)
 	return frame
+
+
+func hide_grip() -> void:
+	_bar.hide()
+	for line in _bridle:
+		line.hide()
 
 
 func grip(centre: Vector3, across: Vector3, tow: Vector3) -> Vector3:

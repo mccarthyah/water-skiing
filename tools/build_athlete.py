@@ -1,4 +1,4 @@
-"""Build the original Wake Riders athlete. Run with Blender --background --factory-startup -P tools/build_athlete.py."""
+"""Build the Tidal Boom athlete. Run with Blender --background --factory-startup -P tools/build_athlete.py."""
 from math import cos, sin, pi
 from pathlib import Path
 

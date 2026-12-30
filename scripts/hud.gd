@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Menus, score read-outs and touch controls.
 
 signal play_pressed(mode: String)
+signal gear_selected(mode: String, gear: Rider.Gear)
 signal pause_pressed
 signal resume_pressed
 signal quit_pressed
@@ -22,7 +23,8 @@ var _panel: Control
 var _panel_title: Label
 var _panel_body: Label
 var _panel_main: Button
-var _panel_alt: Button
+var _gear_row: HBoxContainer
+var _gear_mode: String
 var _rotate: Control
 var _score: Label
 var _info: Label
@@ -35,8 +37,11 @@ var _mute_buttons: Array[Button] = []
 var _water_groups: Array[ButtonGroup] = []
 var _toast_tween: Tween
 var _panel_action := Callable()
-var _panel_alt_action := Callable()
 var _font: Font
+var _display: FontVariation
+var _title: TextureRect
+var _panel_options: HBoxContainer
+var _panel_styles: HBoxContainer
 
 
 func _ready() -> void:
@@ -44,6 +49,9 @@ func _ready() -> void:
 	f.base_font = ThemeDB.fallback_font
 	f.variation_embolden = 0.9
 	_font = f
+	_display = f.duplicate()
+	_display.variation_embolden = 1.12
+	_display.variation_transform = Transform2D(Vector2(1, 0.16), Vector2.DOWN, Vector2.ZERO)
 	_root = _full(self)
 	var theme := Theme.new()
 	theme.default_font = _font
@@ -72,7 +80,9 @@ func show_menu(best: Dictionary) -> void:
 	touch.active = false
 	for mode: String in best:
 		if _best.has(mode):
-			_best[mode].text = "BEST  %d" % best[mode] if best[mode] > 0 else "Not ridden yet"
+			var label: Label = _best[mode]
+			label.text = "BEST  %d" % best[mode]
+			label.visible = best[mode] > 0
 
 
 func show_play() -> void:
@@ -85,29 +95,63 @@ func show_play() -> void:
 
 
 func show_panel(title: String, body: String, button: String, action: Callable) -> void:
+	_menu.hide()
+	_panel_options.show()
+	_panel_styles.show()
 	_panel.visible = true
 	_panel_title.text = title
 	_panel_body.text = body
 	_panel_main.text = button
-	_panel_alt.visible = false
+	_gear_row.hide()
 	_panel_action = action
 	touch.active = false
 	_panel_main.grab_focus()
 
 
-## Two-choice prompt: the main button and the alternate one each run their own
-## action. show_panel() hides the alternate button again.
-func ask(title: String, body: String, left: String, right: String, a: Callable, b: Callable) -> void:
-	_panel.visible = true
-	_panel_title.text = title
-	_panel_body.text = body
-	_panel_main.text = left
-	_panel_alt.text = right
-	_panel_alt.visible = true
-	_panel_action = a
-	_panel_alt_action = b
-	touch.active = false
-	_panel_main.grab_focus()
+func choose_gear(mode: String) -> void:
+	_gear_mode = mode
+	var titles := {"free": "FREE RIDE", "practice": "PRACTICE", "slalom": "WATER SKI"}
+	var hints := {
+		"free": "Choose your ride. Collect stars and land tricks with no time limit.",
+		"practice": "Choose your ride and try the ramps at your own pace.",
+		"slalom": "Choose your skis. Pass outside each buoy with three lives.",
+	}
+	show_panel(titles[mode], hints[mode], "BACK", _close_prompt)
+	_panel_options.hide()
+	_panel_styles.hide()
+	_gear_row.show()
+	for button: Button in _gear_row.get_children():
+		button.visible = mode != "slalom" or button.get_index() in [Rider.Gear.SKIS, Rider.Gear.SLALOM]
+	_gear_row.get_child(1 if mode == "slalom" else 0).grab_focus()
+
+
+func _build_gear(parent: Control) -> void:
+	_gear_row = HBoxContainer.new()
+	_gear_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_gear_row.add_theme_constant_override("separation", 14)
+	parent.add_child(_gear_row)
+	var colours := ["ff7656", "52ceff", "ffcf45", "9ee64e", "bf9bff"]
+	var details := ["Tricks & grabs", "Two skis", "One ski", "Low turns", "Bounce & drift"]
+	for i in Rider.LABELS.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(222, 202)
+		b.accessibility_name = Rider.LABELS[i] + ". " + details[i]
+		_gear_row.add_child(b)
+		MenuArt.banner(b, MenuArt.equipment(i), Color(colours[i]), 222, true)
+		MenuArt.lift(b)
+		var heading := _label(b, Rider.LABELS[i], 25, Color.WHITE)
+		heading.add_theme_font_override("font", _display)
+		var detail := _label(b, details[i], 19, MenuArt.CLOUD)
+		for l: Label in [heading, detail]:
+			l.add_theme_constant_override("outline_size", 0)
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.size.x = 222
+			l.position.y = 121 if l == heading else 159
+		b.pressed.connect(_choose.bind(i))
+
+
+func _choose(id: Rider.Gear) -> void:
+	gear_selected.emit(_gear_mode, id)
 
 
 func set_stats(score: int, info: String, combo: int) -> void:
@@ -119,6 +163,7 @@ func set_stats(score: int, info: String, combo: int) -> void:
 func set_muted(muted: bool) -> void:
 	for b in _mute_buttons:
 		b.text = "SOUND OFF" if muted else "SOUND ON"
+		b.icon = MenuArt.glyph(MenuArt.Glyph.MUTED if muted else MenuArt.Glyph.SOUND)
 
 
 func set_water_style(style: Water.Style) -> void:
@@ -171,7 +216,8 @@ func _build_play() -> void:
 	_hint.offset_top = -46
 	_hint.offset_bottom = -10
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var pause := _button("II", INK, 26)
+	var pause := MenuArt.button("", MenuArt.Glyph.PAUSE)
+	pause.accessibility_name = "Pause"
 	pause.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	pause.offset_left = -100
 	pause.offset_right = -28
@@ -183,150 +229,172 @@ func _build_play() -> void:
 
 func _build_menu() -> void:
 	_menu = _full(_root)
-	var title := _label(_menu, "WAKE RIDERS", 104, Color.WHITE)
-	title.add_theme_constant_override("outline_size", 26)
-	_wide(title, 0.07, 130)
-	var tag := _label(_menu, "Every wave is simulated. Every wipeout is yours.", 26, SUN)
-	_wide(tag, 0.07, 40, 126)
+	MenuArt.backdrop(_menu)
+	_title = MenuArt.picture(_menu, MenuArt.wordmark(), Rect2(0, 0, 720, 162))
+	_title.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_title.position = Vector2((_menu.size.x - 720) * 0.5, 24)
+
+	var help := MenuArt.button("CONTROLS", MenuArt.Glyph.PAD, 18)
+	help.position = Vector2(32, 26)
+	help.size = Vector2(174, 58)
+	help.pressed.connect(_show_controls)
+	_menu.add_child(help)
+	var sound := _sound_button()
+	sound.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	sound.offset_left = -206
+	sound.offset_right = -32
+	sound.offset_top = 26
+	sound.offset_bottom = 84
+	_menu.add_child(sound)
+
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 26)
+	row.add_theme_constant_override("separation", 20)
 	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	row.offset_top = -296
-	row.offset_bottom = -92
+	row.offset_top = -345
+	row.offset_bottom = -111
 	_menu.add_child(row)
-	var w := _card_width()
-	_card(row, "wake", "WAKEBOARD", "Tricks, 2 minutes", CORAL, w)
-	_card(row, "slalom", "WATER SKI", "Slalom, 3 lives", Color("2f7fd6"), w)
-	_card(row, "free", "FREE RIDE", "No clock", Color("21a179"), w)
-	_card(row, "practice", "PRACTICE", "Board or ski", Color("8e63d6"), w, false)
-	var mute := _button("SOUND ON", INK, 20)
-	mute.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	mute.offset_left = -190
-	mute.offset_right = -28
-	mute.offset_top = -72
-	mute.offset_bottom = -20
-	mute.pressed.connect(func() -> void: mute_pressed.emit())
-	_mute_buttons.append(mute)
-	_menu.add_child(mute)
+	_card(row, "wake", "WAKEBOARD", "Tricks  ·  2 minutes", Color("ff7656"))
+	_card(row, "slalom", "WATER SKI", "Slalom  ·  3 lives", Color("52ceff"))
+	_card(row, "free", "FREE RIDE", "5 rides  ·  No limit", Color("45e7bc"))
+	_card(row, "practice", "PRACTICE", "Try all 5 rides", Color("bf9bff"))
 	var styles := _water_picker()
-	styles.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	styles.offset_left = -877
-	styles.offset_right = -208
-	styles.offset_top = -72
-	styles.offset_bottom = -20
+	styles.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	styles.offset_top = -84
+	styles.offset_bottom = -24
 	_menu.add_child(styles)
-	var keys := _label(_menu, "Arrows / WASD carve · Space jump\nShift grab · P pause · V water", 18, Color.WHITE)
-	keys.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	keys.offset_left = 30
-	keys.offset_top = -72
-	keys.offset_bottom = -16
-	keys.offset_right = 390
+
+
+func _sound_button() -> Button:
+	var b := MenuArt.button("SOUND ON", MenuArt.Glyph.SOUND, 18)
+	b.pressed.connect(func() -> void: mute_pressed.emit())
+	_mute_buttons.append(b)
+	return b
+
+
+func _show_controls() -> void:
+	var keys := "Arrows or WASD    Carve, spin or flip\nSpace    Hold to crouch, release to jump\nShift    Grab in the air\nTubing    Release Space to bounce, hold Shift to brace\nP or Esc    Pause     ·     V    Change water"
+	if touch.used:
+		keys = "Drag on the left to carve, spin or flip.\nHold Jump, then release to launch.\nHold Grab in the air.\nTubing    Release Bounce to hop, hold Brace to turn tighter.\nTap pause to change the water style."
+	show_panel("CONTROLS", keys, "BACK", _close_prompt)
+	_panel_options.hide()
+	_panel_styles.hide()
+
+
+func _close_prompt() -> void:
+	_panel.hide()
+	_menu.show()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _panel.visible and not _panel_options.visible and event.is_action_pressed("ui_cancel"):
+		_close_prompt()
+		get_viewport().set_input_as_handled()
 
 
 func _water_picker() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
-	_label(row, "WATER", 19, Color.WHITE)
+	var label := _label(row, "WATER  ", 19, Color.WHITE)
+	label.add_theme_constant_override("outline_size", 4)
 	var group := ButtonGroup.new()
 	_water_groups.append(group)
 	for style in Water.LABELS.size():
-		var b := _button(Water.LABELS[style], INK, 17)
-		b.custom_minimum_size = Vector2(182 if style == Water.Style.BIOLUMINESCENT else 121, 52)
+		var b := MenuArt.button(Water.LABELS[style], MenuArt.Glyph.WAVE + style, 18)
+		b.custom_minimum_size = Vector2([161, 185, 164, 230][style], 60)
 		b.toggle_mode = true
 		b.button_group = group
-		var selected := b.get_theme_stylebox("pressed") as StyleBoxFlat
-		selected.bg_color = SUN
-		b.add_theme_stylebox_override("hover_pressed", selected)
-		b.add_theme_color_override("font_pressed_color", INK)
-		b.add_theme_color_override("font_hover_pressed_color", INK)
+		var selected := MenuArt.box(SUN, 17, Color("fff39f"), 2)
+		selected.content_margin_left = 15
+		selected.content_margin_right = 15
+		for state: String in ["pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(state, selected)
+			b.add_theme_color_override("font_" + state + "_color", MenuArt.NAVY)
+			b.add_theme_color_override("icon_" + state + "_color", MenuArt.NAVY)
 		b.pressed.connect(water_selected.emit.bind(style))
 		row.add_child(b)
 	return row
 
 
-## Cards shrink to the viewport, so four of them still fit a phone landscape.
-func _card_width() -> float:
-	var s := get_viewport().get_visible_rect().size
-	return minf(340.0, maxf((s.x - 80.0 - 26.0 * 3.0) / 4.0, 158.0))
-
-
-func _card(row: Control, mode: String, title: String, text: String, color: Color,
-		width: float, show_best := true) -> void:
-	var b := _button("", color, 30)
-	b.custom_minimum_size = Vector2(width, 200)
-	b.pressed.connect(func() -> void: play_pressed.emit(mode))
-	row.add_child(b)
-	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(box)
-	var specs := [[title, mini(38, width * 0.17), Color.WHITE], [text, 20, Color.WHITE]]
-	if show_best:
-		specs.append(["", 20, SUN])
-	for spec: Array in specs:
-		var l := _label(box, spec[0], spec[1], spec[2])
-		l.add_theme_constant_override("outline_size", 0)
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if spec[0] == "":
-			_best[mode] = l
+func _card(row: Control, mode: String, title: String, description: String, accent: Color) -> void:
+	const WIDTH := 282
+	var button := Button.new()
+	button.name = mode
+	button.accessibility_name = title + ". " + description
+	button.custom_minimum_size = Vector2(WIDTH, 234)
+	button.pressed.connect(play_pressed.emit.bind(mode))
+	var index := row.get_child_count()
+	row.add_child(button)
+	MenuArt.banner(button, MenuArt.artwork(index), accent, WIDTH)
+	MenuArt.lift(button)
+	var heading := _label(button, title, 28, Color.WHITE)
+	heading.add_theme_font_override("font", _display)
+	heading.add_theme_constant_override("outline_size", 0)
+	heading.position = Vector2(17, 149)
+	var detail := _label(button, description, 19, MenuArt.CLOUD)
+	detail.add_theme_constant_override("outline_size", 0)
+	detail.position = Vector2(19, 189)
+	if mode == "practice":
+		return
+	var best := _label(button, "", 18, SUN)
+	best.position = Vector2(12, 98)
+	var pill := MenuArt.box(Color("071832ec"), 12)
+	pill.content_margin_left = 35
+	pill.content_margin_right = 12
+	pill.content_margin_top = 4
+	pill.content_margin_bottom = 4
+	best.add_theme_stylebox_override("normal", pill)
+	best.add_theme_constant_override("outline_size", 0)
+	_best[mode] = best
+	var icon := MenuArt.picture(best, MenuArt.glyph(MenuArt.Glyph.CUP), Rect2(8, 6, 22, 22))
+	icon.modulate = SUN
 
 
 func _build_panel() -> void:
 	_panel = _full(_root)
 	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.16, 0.3, 0.55)
+	dim.color = Color("041630af")
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_panel.add_child(dim)
 	var card := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("fdfcf4")
-	sb.set_corner_radius_all(34)
-	sb.set_border_width_all(6)
-	sb.border_color = INK
-	sb.set_content_margin_all(34)
+	var sb := MenuArt.box(Color("0a203def"), 32, Color("87d9ff"), 3)
+	sb.set_content_margin_all(32)
+	sb.shadow_color = Color("04132688")
+	sb.shadow_offset = Vector2(0, 10)
+	sb.shadow_size = 16
 	card.add_theme_stylebox_override("panel", sb)
 	card.set_anchors_preset(Control.PRESET_CENTER)
 	card.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	card.grow_vertical = Control.GROW_DIRECTION_BOTH
-	card.custom_minimum_size = Vector2(620, 0)
+	card.custom_minimum_size = Vector2(930, 0)
 	_panel.add_child(card)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
+	box.add_theme_constant_override("separation", 20)
 	card.add_child(box)
-	_panel_title = _label(box, "", 60, CORAL)
-	_panel_body = _label(box, "", 28, INK)
+	_panel_title = _label(box, "", 56, Color.WHITE)
+	_panel_title.add_theme_font_override("font", _display)
+	_panel_body = _label(box, "", 25, MenuArt.CLOUD)
+	_panel_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for l: Label in [_panel_title, _panel_body]:
 		l.add_theme_constant_override("outline_size", 0)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
-	box.add_child(row)
-	_panel_main = _button("", CORAL, 32)
-	_panel_main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_panel_main.custom_minimum_size.y = 84
+	_build_gear(box)
+	_panel_main = MenuArt.button("", -1, 29, true)
 	_panel_main.pressed.connect(func() -> void: _panel_action.call())
-	row.add_child(_panel_main)
-	_panel_alt = _button("", CORAL, 32)
-	_panel_alt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_panel_alt.custom_minimum_size.y = 84
-	_panel_alt.pressed.connect(func() -> void: _panel_alt_action.call())
-	row.add_child(_panel_alt)
-	box.add_child(_water_picker())
-	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 18)
-	box.add_child(row2)
-	var quit := _button("MENU", INK, 24)
+	_panel_main.custom_minimum_size.y = 80
+	box.add_child(_panel_main)
+	_panel_styles = _water_picker()
+	box.add_child(_panel_styles)
+	_panel_options = HBoxContainer.new()
+	_panel_options.add_theme_constant_override("separation", 18)
+	box.add_child(_panel_options)
+	var quit := MenuArt.button("MENU", MenuArt.Glyph.HOME)
 	quit.pressed.connect(func() -> void: quit_pressed.emit())
-	var mute := _button("SOUND ON", INK, 24)
-	mute.pressed.connect(func() -> void: mute_pressed.emit())
-	_mute_buttons.append(mute)
-	for b: Button in [quit, mute]:
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 68
-		row2.add_child(b)
+	for button: Button in [quit, _sound_button()]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 62
+		_panel_options.add_child(button)
 
 
 func _build_rotate() -> void:
@@ -371,28 +439,3 @@ func _label(parent: Node, text: String, size: int, color: Color) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
-
-
-func _button(text: String, color: Color, size: int) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.add_theme_font_size_override("font_size", size)
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = color
-		sb.set_corner_radius_all(24)
-		sb.set_border_width_all(5)
-		sb.border_color = INK
-		sb.border_width_bottom = 11
-		if state == "hover":
-			sb.bg_color = color.lightened(0.12)
-		elif state == "pressed":
-			sb.bg_color = color.darkened(0.12)
-			sb.border_width_bottom = 5
-		elif state == "focus":
-			sb.draw_center = false
-			sb.border_color = SUN
-		b.add_theme_stylebox_override(state, sb)
-	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		b.add_theme_color_override(c, Color.WHITE)
-	return b

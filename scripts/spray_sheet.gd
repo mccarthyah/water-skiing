@@ -56,7 +56,8 @@ func step(dt: float, rider: Rider, speed: float, wet: bool) -> void:
 		return
 	var s := Section.new()
 	var rail := side * signf(slip)
-	origin = rider.pos + rail * (0.22 if rider.skis else 0.14) + Vector3(0, 0.095, 0.12)
+	var radius: float = Rider.SPRAY_RADIUS[rider.gear]
+	origin = rider.pos + rail * radius + Vector3(0, 0.095, 0.12)
 	s.origin = origin
 	# Water thrown from the board retains some forward motion. Use the
 	# same initial velocity for the sheet and the escaping droplets.

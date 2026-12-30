@@ -9,6 +9,15 @@ signal landed(info: Dictionary)
 signal wiped_out(reason: String)
 
 enum State { RIDING, FLYING, FALLEN }
+enum Gear { BOARD, SKIS, SLALOM, KNEE, TUBE }
+const LABELS := ["WAKEBOARD", "WATER SKIS", "SLALOM SKI", "KNEEBOARD", "TUBING"]
+const SPEED := [10.0, 13.0, 13.0, 9.5, 9.0]
+const ROPE := [18.5, 17.0, 17.0, 17.5, 16.5]
+const MAX_YAW := [0.98, 1.12, 1.06, 0.94, 0.84]
+const RESPONSE := [3.8, 4.6, 5.2, 3.55, 2.4]
+const GRIP := [1.0, 1.25, 1.38, 0.9, 0.58]
+const POP := [1.0, 0.75, 0.72, 0.87, 0.68]
+const SPRAY_RADIUS := [0.14, 0.22, 0.1, 0.24, 0.67]
 
 const MASS := 75.0
 const GRAVITY := 9.81
@@ -23,7 +32,9 @@ const LAND_TOLERANCE := deg_to_rad(58.0)
 
 var game: Node ## provides surface(x, z), ramp_at(x, z), water_speed
 var model: RiderModel
-var skis := false
+var gear := Gear.BOARD
+var skis: bool:
+	get: return gear == Gear.SKIS or gear == Gear.SLALOM
 
 var state := State.RIDING
 var pos := Vector3(0, 0, 18)
@@ -69,11 +80,11 @@ func _ready() -> void:
 	add_child(model)
 
 
-func setup(use_skis: bool, rope: float) -> void:
-	skis = use_skis
-	rope_length = rope
-	anchor = Vector3(0, 1.25, 0.1) if skis else Vector3(0, 2.35, 0.1)
-	model.build(skis)
+func setup(equipment: Gear) -> void:
+	gear = equipment
+	rope_length = ROPE[gear]
+	anchor = Vector3(0, 2.35 if gear == Gear.BOARD else 1.25, 0.1)
+	model.build(gear)
 	respawn()
 
 
@@ -89,6 +100,11 @@ func respawn() -> void:
 	crouch = 1.0
 	get_up = 0.0
 	_was_crouching = false
+	_since_ramp = 9.0
+	_normal = Vector3.UP
+	spray = 0.0
+	tension = 0.0
+	tricking = false
 	_last_surface = game.surface(pos.x, pos.z)
 	pos.y = _last_surface
 
@@ -122,7 +138,12 @@ func _substep(dt: float) -> void:
 		return
 
 	# --- Rope: a stiff spring that goes slack rather than push
-	var arm := anchor - (pos + Vector3(0, 1.0, 0))
+	var hitch := Vector3(0, 1.0, 0)
+	if gear == Gear.TUBE:
+		hitch = body_basis() * TowGear.HITCH
+	elif gear == Gear.KNEE:
+		hitch.y = 0.72
+	var arm := anchor - (pos + hitch)
 	var dist := arm.length()
 	var dir := arm / dist
 	tension = 0.0
@@ -145,8 +166,8 @@ func _ride(dt: float, ground: float, climb: float, depth: float, flow: Vector3, 
 
 	# --- Steering sets where the board points; the fins do the rest
 	var control := get_up if skis else get_up * 0.95
-	var max_yaw := 1.12 if skis else 0.98
-	heading = lerp_angle(heading, steer * max_yaw * control, 1.0 - exp(-(4.6 if skis else 3.8) * dt))
+	var max_yaw: float = MAX_YAW[gear]
+	heading = lerp_angle(heading, steer * max_yaw * control, 1.0 - exp(-RESPONSE[gear] * dt))
 	edge = lerpf(edge, clampf(heading / max_yaw, -1.0, 1.0), 1.0 - exp(-8.0 * dt))
 
 	# --- Planing lift along the local surface normal, so wake faces kick
@@ -159,17 +180,19 @@ func _ride(dt: float, ground: float, climb: float, depth: float, flow: Vector3, 
 			var fwd := Vector3(sin(heading), 0, -cos(heading))
 			var side := Vector3(cos(heading), 0, sin(heading))
 			var slip := flow.dot(side)
-			var grip := (2.6 + 3.2 * absf(edge)) * (1.25 if skis else 1.0)
+			var grip: float = (2.6 + 3.2 * absf(edge)) * GRIP[gear]
+			if gear == Gear.TUBE and grab_in:
+				grip *= 1.55 # Brace against the outside grip to tighten the turn.
 			var fin := clampf(-slip * grip, -30.0, 30.0) * MASS * wet
 			force += side * fin
-			force -= fwd * flow.dot(fwd) * 0.16 * MASS * wet
+			force -= fwd * flow.dot(fwd) * (0.29 if gear == Gear.TUBE else 0.16) * MASS * wet
 			spray = clampf(absf(fin) / (MASS * 16.0), 0.0, 1.0)
 	force.y -= MASS * GRAVITY
 
 	# --- Load the legs while holding jump, pop on release
 	crouch = move_toward(crouch, 1.0 if crouch_in else 1.0 - get_up, dt * (3.2 if crouch_in else 5.0))
 	if _was_crouching and not crouch_in and get_up >= 1.0 and depth > -0.12:
-		vel.y = maxf(vel.y, climb * 0.85) + lerpf(1.3, 2.5, crouch) * (0.75 if skis else 1.0)
+		vel.y = maxf(vel.y, climb * 0.85) + lerpf(1.3, 2.5, crouch) * POP[gear]
 		pos.y = maxf(pos.y, ground + 0.02)
 		_was_crouching = false
 		_take_off(true)
@@ -186,7 +209,7 @@ func _ride(dt: float, ground: float, climb: float, depth: float, flow: Vector3, 
 
 
 func _take_off(can_trick: bool) -> void:
-	tricking = can_trick
+	tricking = can_trick and gear != Gear.TUBE
 	state = State.FLYING
 	air_time = 0.0
 	peak = 0.0
@@ -213,7 +236,7 @@ func _fly(dt: float, ground: float, climb: float, force: Vector3) -> void:
 
 	if not tricking:
 		# A plain hop over the wake: keep carving, land wherever you point
-		var max_yaw := 1.12 if skis else 0.98
+		var max_yaw: float = MAX_YAW[gear]
 		heading = lerp_angle(heading, steer * max_yaw, 1.0 - exp(-2.5 * dt))
 		if pos.y <= ground and vel.y <= climb + 0.5:
 			_touch_down(climb)
@@ -222,7 +245,7 @@ func _fly(dt: float, ground: float, climb: float, force: Vector3) -> void:
 	_flip_vel = lerpf(_flip_vel, pitch_in * FLIP_RATE, 1.0 - exp(-9.0 * dt))
 	var total := heading + spin
 	# Let go and the rider spots the landing: ease to the nearest clean angle
-	var snap := TAU if skis else PI
+	var snap := PI if gear == Gear.BOARD else TAU
 	if absf(steer) < 0.25:
 		var target: float = round(total / snap) * snap
 		if absf(target - total) < deg_to_rad(75.0):
@@ -241,7 +264,7 @@ func _fly(dt: float, ground: float, climb: float, force: Vector3) -> void:
 
 
 func _touch_down(climb: float) -> void:
-	var snap := TAU if skis else PI
+	var snap := PI if gear == Gear.BOARD else TAU
 	var total := heading + spin
 	var target: float = round(total / snap) * snap if tricking else 0.0
 	var yaw_err := total - target
@@ -261,7 +284,7 @@ func _touch_down(climb: float) -> void:
 		"ramp": _from_ramp, "clean": absf(yaw_err) < 0.25 and absf(flip - level) < 0.3,
 		"switch": false,
 	}
-	stance = fposmod(stance + (target if not skis else 0.0), TAU)
+	stance = fposmod(stance + (target if gear == Gear.BOARD else 0.0), TAU)
 	info["switch"] = absf(stance - PI) < 0.1
 	heading = clampf(yaw_err, -1.12, 1.12)
 	spin = 0.0

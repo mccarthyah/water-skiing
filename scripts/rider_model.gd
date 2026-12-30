@@ -13,7 +13,7 @@ var athlete: Athlete
 
 var _parts := {}
 var _boards: Array[Node3D] = []
-var _skis := false
+var _gear := Rider.Gear.BOARD
 var _lean := Vector3.ZERO
 var _chest_dir := Vector3.FORWARD
 var _t := 0.0
@@ -24,24 +24,33 @@ func set_realistic(active: bool, rider: Rider) -> void:
 		return
 	realistic = active
 	if not _boards.is_empty():
-		build(_skis)
+		build(rider.gear)
 		pose(rider, 0.0) # The regular pose update may be paused.
 
 
-func build(skis: bool) -> void:
+func build(gear: Rider.Gear) -> void:
 	for c in get_children():
 		c.hide()
 		c.queue_free()
 	_parts.clear()
 	athlete = null
 	_boards.clear()
-	_skis = skis
+	if gear != _gear:
+		_lean = Vector3.ZERO
+	_gear = gear
+	var skis := gear == Rider.Gear.SKIS
 	var count := 2 if skis else 1
 	for i in count:
 		var holder := Node3D.new()
 		add_child(holder)
 		_boards.append(holder)
-		if realistic:
+		if gear == Rider.Gear.SLALOM:
+			TowGear.single_ski(holder, realistic)
+		elif gear == Rider.Gear.KNEE:
+			TowGear.kneeboard(holder)
+		elif gear == Rider.Gear.TUBE:
+			TowGear.tube(holder, realistic)
+		elif realistic:
 			Athlete.board(holder, skis)
 		elif skis:
 			Toon.add(holder, Toon.plank(1.75, 0.2, 0.26, false), Color("ffd84a"))
@@ -54,6 +63,8 @@ func build(skis: bool) -> void:
 	if realistic:
 		athlete = Athlete.new()
 		add_child(athlete)
+		if gear == Rider.Gear.TUBE:
+			athlete.hide_grip()
 		return
 	for s: String in ["l", "r"]:
 		_parts["foot_" + s] = Toon.add(self, Toon.box(Vector3(0.14, 0.13, 0.28)), SUIT)
@@ -73,7 +84,8 @@ func build(skis: bool) -> void:
 	Toon.add(head, helmet, TRIM if not skis else Color("ff9f43"), Vector3(0, 0.02, 0.0))
 	Toon.add(head, Toon.box(Vector3(0.3, 0.09, 0.06)), SUIT, Vector3(0, 0.03, -0.17), Vector3.ZERO, false)
 	_parts["head"] = head
-	_parts["bar"] = Toon.add(self, Toon.tube(0.022, 0.022, 0.42, 6), Color("23344d"))
+	if gear != Rider.Gear.TUBE:
+		_parts["bar"] = Toon.add(self, Toon.tube(0.022, 0.022, 0.42, 6), Color("23344d"))
 
 
 func pose(r: Rider, dt: float) -> void:
@@ -99,16 +111,22 @@ func pose(r: Rider, dt: float) -> void:
 	_lean = _lean.lerp(want, 1.0 - exp(-10.0 * dt))
 
 	# Boards and feet
+	if _gear == Rider.Gear.KNEE or _gear == Rider.Gear.TUBE:
+		_pose_low(r, b)
+		return
+	var _skis := r.skis
 	var roll := Basis(b.z, -r.edge * 0.62)
 	var feet: Array[Vector3] = []
 	for i in 2:
 		var sgn := -1.0 if i == 0 else 1.0
 		var at := base + b * (Vector3(sgn * 0.17, 0, 0.08 - sgn * 0.12) if _skis else Vector3(0, 0, sgn * 0.27))
-		if _skis:
+		if _gear == Rider.Gear.SLALOM:
+			at = base + roll * b * Vector3(0, 0.02, 0.03 + sgn * 0.19)
+		elif _skis:
 			_boards[i].transform = Transform3D(roll * b, at + Vector3(0, 0.02 + sgn * r.edge * 0.05, 0))
 		if not realistic:
 			feet.append(at + (roll * b).y * 0.12)
-	if not _skis:
+	if _gear != Rider.Gear.SKIS:
 		_boards[0].transform = Transform3D(roll * b, base + Vector3(0, 0.02, 0))
 
 	if realistic:
@@ -172,6 +190,90 @@ func pose(r: Rider, dt: float) -> void:
 	var neck := 0.36
 	_parts["head"].transform = Transform3D(Basis(spine.cross(hz), spine, hz), chest + spine * neck + to_boat * 0.03)
 	Toon.place(_parts["bar"], handle - across * 0.2, handle + across * 0.2, 0.0)
+
+
+## Both skins use the same deck-space contact points. A kneeboard pivots
+## about the strapped knees. On a tube the tow eye replaces the hand bar.
+func _pose_low(r: Rider, b: Basis) -> void:
+	var tube := _gear == Rider.Gear.TUBE
+	var fallen := r.state == Rider.State.FALLEN
+	var flying := r.state == Rider.State.FLYING
+	var bank := 0.16 if tube else 0.38
+	var frame := b * Basis(Vector3.BACK, -r.edge * bank)
+	var base := r.pos
+	if flying or fallen:
+		base += (Vector3.UP - frame.y) * 0.42
+	var deck := Transform3D(frame, base)
+	_boards[0].transform = deck
+	var fold := r.crouch
+	var hips := deck * Vector3(0, 0.55 - fold * 0.103, 0.064 + fold * 0.095)
+	if tube:
+		hips = deck * Vector3(0, 0.35 - fold * 0.042, 0.073)
+	var forward := -frame.z
+	var up := frame.y
+	var reach := 0.27 + 0.35 * fold
+	if tube:
+		reach = -0.18 + 0.28 * fold + (0.22 if r.grab_in else 0.0)
+	var spine := (up + forward * reach + frame.x * r.edge * 0.23).normalized()
+	var chest := hips + spine * 0.5
+	var across := frame.x.slide(spine).normalized()
+	var face := spine.cross(across)
+	if realistic:
+		athlete.joint("pelvis", hips, frame)
+		athlete.joint("torso", hips, Basis(across, spine, -face))
+		var gaze := face.lerp(forward, 0.68).normalized()
+		athlete.joint("head", chest + spine * 0.23 + gaze * 0.04, Basis(across, across.cross(gaze), -gaze))
+	else:
+		Toon.place(_parts.torso, hips, chest + spine * 0.04, 0.16)
+		Toon.place(_parts.belt, hips - spine * 0.04, hips + spine * 0.1, 0.1)
+		_parts.head.transform = Transform3D(frame, chest + spine * 0.32)
+	var aim := forward if flying else forward.lerp(base.direction_to(r.anchor), 0.55).normalized()
+	var bar := chest + aim * 0.47 - up * 0.16
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var s := "l" if i == 0 else "r"
+		var hip := hips + frame.x * side * 0.1
+		var knee := deck * Vector3(side * 0.108, 0.22, -0.193)
+		var foot := deck * Vector3(side * 0.108, 0.247, 0.225)
+		if tube:
+			foot = deck * Vector3(side * 0.176, 0.575, -0.646)
+			knee = solve_joint(hip, foot, 0.42, 0.42, up + frame.x * side * 0.12)
+		var boot := frame * Basis(Vector3.RIGHT, 0.68 if tube else -2.18)
+		var shoulder := chest + across * side * 0.211
+		var hand := bar + across * side * 0.12
+		if tube:
+			hand = deck * (TowGear.GRIP * Vector3(side, 1, 1))
+		elif fallen:
+			hand = shoulder + across * side * 0.42 + up * 0.21
+		elif flying and r.grab_in and i == 1:
+			hand = shoulder + (deck * Vector3(0.265, 0.09, -0.15) - shoulder).limit_length(0.61)
+		var bend := across * side + (frame.z if tube else -up)
+		var elbow := solve_joint(shoulder, hand, 0.31, 0.31, bend)
+		if realistic:
+			athlete.limb("thigh_" + s, hip, knee, frame.x)
+			athlete.limb("shin_" + s, knee, foot, frame.x)
+			athlete.joint("foot_" + s, foot, boot)
+			athlete.limb("upper_" + s, shoulder, elbow, across)
+			var fore := athlete.limb("fore_" + s, elbow, hand, across)
+			athlete.joint("hand_" + s, hand, fore)
+		else:
+			Toon.place(_parts["thigh_" + s], hip, knee)
+			Toon.place(_parts["shin_" + s], knee, foot)
+			_parts["foot_" + s].transform = Transform3D(boot, foot)
+			Toon.place(_parts["upper_" + s], shoulder, elbow, 0.05)
+			Toon.place(_parts["fore_" + s], elbow, hand, 0.04)
+			_parts["hand_" + s].position = hand
+	if realistic:
+		athlete.apply_pose()
+	if tube:
+		handle = deck * TowGear.HITCH
+	else:
+		if fallen:
+			bar = r.loose_handle()
+			across = Vector3.RIGHT
+		handle = athlete.grip(bar, across, r.anchor) if realistic else bar
+		if not realistic:
+			Toon.place(_parts.bar, bar - across * 0.2, bar + across * 0.2, 0.0)
 
 
 static func solve_joint(a: Vector3, c: Vector3, l1: float, l2: float, bend: Vector3) -> Vector3:

@@ -31,7 +31,6 @@ var bot := Bot.new()
 
 var phase := Phase.MENU
 var mode := "wake"
-var practice_skis := false ## practice gear: true is water ski, false is wakeboard
 var water_style := Water.Style.CARTOON
 var water_speed := 10.0
 var travel := 0.0
@@ -116,9 +115,8 @@ func _debug_start() -> void:
 		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s')||''" % key))
 	if not best.has(arg.call("mode")):
 		return
-	if arg.call("mode") == "practice":
-		practice_skis = arg.call("gear") == "ski"
-	_play(arg.call("mode"))
+	var gears := {"ski": Rider.Gear.SKIS, "slalom": Rider.Gear.SLALOM, "knee": Rider.Gear.KNEE, "tube": Rider.Gear.TUBE}
+	_play(arg.call("mode"), gears.get(arg.call("gear"), Rider.Gear.BOARD))
 	bot_override = arg.call("bot") == "1"
 	var ticks := int(clampf(float(arg.call("skip")), 0.0, 130.0) * 60.0)
 	var began := Time.get_ticks_usec()
@@ -210,6 +208,7 @@ func _build_world() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.play_pressed.connect(_on_play_pressed)
+	hud.gear_selected.connect(_play)
 	hud.pause_pressed.connect(_pause)
 	hud.quit_pressed.connect(_to_menu)
 	hud.water_selected.connect(_select_water)
@@ -359,7 +358,7 @@ func splash(at: Vector3, strength: float) -> void:
 
 # --- Flow ---------------------------------------------------------------------
 
-func _start_ride(new_mode: String) -> void:
+func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	water.spray.reset()
 	mode = new_mode
 	score = 0
@@ -373,33 +372,42 @@ func _start_ride(new_mode: String) -> void:
 	_respawn_in = -1.0
 	_finish_in = -1.0
 	bot = Bot.new()
-	var skis := _uses_skis()
-	_set_boat(13.0 if skis else 10.0)
-	rider.setup(skis, ROPES[0] if skis else 18.5)
+	if mode == "wake":
+		gear = Rider.Gear.BOARD
+	elif mode == "slalom" and gear != Rider.Gear.SLALOM:
+		gear = Rider.Gear.SKIS
+	rider.setup(gear)
+	hud.touch.tubing = gear == Rider.Gear.TUBE
+	_set_boat(Rider.SPEED[gear])
 	course.start("slalom" if mode == "slalom" else "wake")
 	if mode == "slalom":
 		_next_pass(110.0)
 
 
-func _uses_skis() -> bool:
-	return mode == "slalom" or (mode == "practice" and practice_skis)
-
-
 func _set_boat(speed: float) -> void:
 	water_speed = speed
-	waves.configure(speed, WAKE_SKI if _uses_skis() else WAKE_BOARD)
+	var strength := WAKE_SKI if rider.skis else WAKE_BOARD
+	if rider.gear == Rider.Gear.KNEE:
+		strength = 2.85
+	elif rider.gear == Rider.Gear.TUBE:
+		strength = 2.35
+	waves.configure(speed, strength)
 
 
-func _play(new_mode: String) -> void:
-	sfx.start_loops()
+func _play(new_mode: String, gear := Rider.Gear.BOARD) -> void:
+	if not headless_test:
+		sfx.start_loops()
 	sfx.shot("click")
 	_go_fullscreen()
-	_start_ride(new_mode)
+	_start_ride(new_mode, gear)
 	waves.reset()
 	waves.warm_up(90)
 	phase = Phase.PLAYING
 	hud.show_play()
-	hud.toast("HIT IT!", {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Take it easy", "practice": "Carve and jump, no clock"}[mode], Hud.SUN)
+	var tip: String = {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Collect stars and ride as far as you like", "practice": "Try the ramps at your own pace"}[mode]
+	if rider.gear == Rider.Gear.TUBE:
+		tip = "Brace to turn tighter. Release Bounce to hop." if hud.touch.used else "Hold Shift to brace. Release Space to bounce."
+	hud.toast(Rider.LABELS[rider.gear], tip, Hud.SUN)
 
 
 func _pause() -> void:
@@ -415,21 +423,12 @@ func _resume() -> void:
 	hud.show_play()
 
 
-## A menu card press: practice asks for a gear first.
 func _on_play_pressed(m: String) -> void:
-	_ask_practice() if m == "practice" else _play(m)
-
-
-## Practice asks which gear to ride before the ride starts.
-func _ask_practice() -> void:
-	sfx.shot("click")
-	hud.ask("PRACTICE", "Pick your gear. No clock, no scores. Ramps and stars are out on the water.",
-		"BOARD", "SKI", _play_practice.bind(false), _play_practice.bind(true))
-
-
-func _play_practice(skis: bool) -> void:
-	practice_skis = skis
-	_play("practice")
+	if m == "wake":
+		_play(m)
+	else:
+		sfx.shot("click")
+		hud.choose_gear(m)
 
 
 func _to_menu() -> void:
@@ -451,7 +450,7 @@ func _game_over() -> void:
 	var body := "Score  %d\nBest  %d" % [score, best[mode]]
 	if mode == "slalom":
 		body = "%d buoys, rope down to %.1f m\n%s" % [buoys, rider.rope_length, body]
-	hud.show_panel("NEW BEST!" if record and score > 0 else "NICE RIDE!", body, "RIDE AGAIN", _play.bind(mode))
+	hud.show_panel("NEW BEST!" if record and score > 0 else "NICE RIDE!", body, "RIDE AGAIN", _play.bind(mode, rider.gear))
 
 
 ## Phones: fullscreen and landscape lock where the browser allows it.
@@ -656,6 +655,8 @@ func _process(dt: float) -> void:
 		shadow.w = 0.75
 	elif rider.state == Rider.State.RIDING:
 		shadow.w = 0.4
+	if rider.gear == Rider.Gear.TUBE:
+		shadow.z += 0.48
 	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
 	# Both endpoints must use this frame's boat trim and hand positions.
 	rider.model.pose(rider, dt)
@@ -670,12 +671,13 @@ func _process(dt: float) -> void:
 		match mode:
 			"wake": info = "%d:%02d" % [int(time_left) / 60, int(time_left) % 60]
 			"slalom": info = "Lives %d    Rope %.1f m    %d km/h" % [maxi(lives, 0), rider.rope_length, roundi(water_speed * 3.6)]
-			"free": info = "%.1f km" % (distance / 1000.0)
-			"practice": info = "%s   %.1f km" % [("SKI" if practice_skis else "BOARD"), distance / 1000.0]
+			"free", "practice": info = "%s   %.1f km" % [Rider.LABELS[rider.gear], distance / 1000.0]
 		hud.set_stats(score, info, combo)
 		var tip := ""
 		if distance < 260.0 and not hud.touch.used:
 			tip = "Arrows to carve. Hold Space, release to jump." if mode != "slalom" else "Arrows to carve. Pass outside each buoy with an arrow."
+			if rider.gear == Rider.Gear.TUBE:
+				tip = "Arrows to steer. Shift to brace. Hold Space and release to bounce."
 		hud.hint(tip)
 	_tune_resolution(dt)
 
@@ -684,7 +686,7 @@ func _draw_rope() -> void:
 	_rope_mesh.clear_surfaces()
 	var a := boat.tow_point(rider.anchor)
 	var b := rider.handle_point()
-	if rider.state == Rider.State.FALLEN and not rider.model.realistic:
+	if rider.state == Rider.State.FALLEN and not rider.model.realistic and rider.gear != Rider.Gear.TUBE:
 		# Loose handle skips along behind the boat
 		b = rider.loose_handle()
 	var slack := clampf(1.0 - rider.tension / 250.0, 0.0, 1.0)
@@ -733,8 +735,9 @@ func _move_camera(dt: float) -> void:
 	if phase == Phase.MENU:
 		_menu_t += dt
 		var a := sin(_menu_t * 0.12) * 0.55 + 0.5
-		want = Vector3(sin(a) * 15.0, 4.2, 14.0 + cos(a) * 15.0)
-		look = Vector3(r.x * 0.25, 2.3, 9.0)
+		# Frame the tow boat and rider between the wordmark and the mode cards.
+		want = Vector3(sin(a) * 15.0 + r.x * 0.5, 3.1, 16.0 + cos(a) * 15.0)
+		look = Vector3(r.x * 0.5, -2.6 + clampf(r.y, 0.0, 3.5) * 0.8, 11.0)
 	else:
 		var z := minf(r.z, 24.0)
 		var up := maxf(r.y, 0.0)
@@ -783,13 +786,20 @@ func _notification(what: int) -> void:
 
 func _load() -> void:
 	var c := ConfigFile.new()
-	if c.load(SAVE_PATH) == OK:
+	var result := c.load(SAVE_PATH)
+	var migrated := false
+	if result == ERR_FILE_NOT_FOUND and not OS.has_feature("web"):
+		var legacy := OS.get_user_data_dir().get_base_dir().path_join("Wake Riders/best.cfg")
+		migrated = c.load(legacy) == OK
+	if result == OK or migrated:
 		var previous := Water.Style.REALISTIC if c.get_value("settings", "realistic_water", false) else Water.Style.CARTOON
 		var value := int(c.get_value("settings", "water_style", previous))
 		if value >= 0 and value < Water.LABELS.size():
 			water_style = value as Water.Style
 		for m: String in best:
 			best[m] = int(c.get_value("best", m, 0))
+		if migrated:
+			_save()
 
 
 func _save() -> void:

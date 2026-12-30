@@ -30,17 +30,86 @@ func _initialize() -> void:
 	game.set_physics_process(false)
 	game.set_process(false)
 	game.sfx.muted = true
+	_test_menu(game)
 	_test_water_styles(game)
+	_test_equipment(game)
 	seed(7) # after Game._ready, which randomizes
 	_test_wakeboard(game)
 	_test_practice(game)
-	_test_slalom(game)
+	_test_slalom(game, Rider.Gear.SKIS)
+	_test_slalom(game, Rider.Gear.SLALOM)
 	_test_kicker(game)
 	_test_failures(game)
 	game.queue_free()
 	await process_frame
 	print("FAILED: %d" % failures if failures else "All tests passed")
 	quit(1 if failures else 0)
+
+
+func _test_menu(game: Game) -> void:
+	print("Menu")
+	var hud := game.hud
+	hud.show_menu({"wake": 1200, "slalom": 0, "free": 0})
+	check(hud._title.is_visible_in_tree() and hud._best.wake.text == "BEST  1200"
+		and not hud._best.slalom.visible, "home shows earned bests only")
+	hud._show_controls()
+	check(not hud._menu.visible and not hud._panel_styles.visible, "controls hide menu buttons")
+	hud._panel_main.pressed.emit()
+	check(hud._menu.visible and not hud._panel.visible, "back returns to menu")
+	for mode in ["free", "slalom", "practice"]:
+		var card: Button = hud._menu.find_child(mode, true, false)
+		card.pressed.emit()
+		var options := 0
+		for button: Button in hud._gear_row.get_children():
+			options += int(button.is_visible_in_tree())
+		check(options == (2 if mode == "slalom" else 5), "gear choices for " + mode)
+		if mode != "practice":
+			hud._panel_main.pressed.emit()
+	hud._gear_row.get_child(Rider.Gear.SKIS).pressed.emit()
+	check(game.mode == "practice" and game.rider.skis and hud._play.visible, "ski choice starts practice")
+	game._pause()
+	check(hud._panel_styles.is_visible_in_tree() and not hud._gear_row.visible,
+		"pause restores single action and water options")
+	game._to_menu()
+
+
+func _test_equipment(game: Game) -> void:
+	var r := game.rider
+	for gear in Rider.LABELS.size():
+		game.hud.choose_gear("free")
+		game.hud._gear_row.get_child(gear).pressed.emit()
+		check(game.mode == "free" and r.gear == gear and game.water_speed == Rider.SPEED[gear],
+			"free ride starts with " + Rider.LABELS[gear])
+		var stable := true
+		var widest := 0.0
+		for style in [0, 2, 1, 3]:
+			game.water_style = style as Water.Style
+			game._apply_water_style(false)
+			# Start with a sustained turn to the ramp lane, then alternate
+			# shorter cuts and loaded jumps while swapping water styles.
+			for i in (210 if style == 0 else 90):
+				r.steer = 1.0 if style in [0, 1] else -1.0
+				r.grab_in = style != 0 and i < 30
+				r.crouch_in = style != 0 and i > 38 and i < 60
+				game.waves.advance(DT)
+				r.step(DT)
+				r.model.pose(r, DT)
+				widest = maxf(widest, absf(r.pos.x))
+				stable = stable and r.pos.is_finite() and r.handle_point().is_finite()
+				if gear == Rider.Gear.TUBE:
+					stable = stable and not r.tricking and r.handle_point().is_equal_approx(
+						r.model._boards[0].transform * TowGear.HITCH)
+			check(r.model._boards.size() == (2 if gear == Rider.Gear.SKIS else 1),
+				"gear retained in " + Water.LABELS[style])
+		check(widest > 7.0, "can reach ramp lane on " + Rider.LABELS[gear])
+		check(stable, "stays attached on " + Rider.LABELS[gear])
+		game._start_ride("practice", gear)
+		check(r.gear == gear and game.mode == "practice", "practice accepts " + Rider.LABELS[gear])
+	game._start_ride("slalom", Rider.Gear.SLALOM)
+	check(r.gear == Rider.Gear.SLALOM and game.course.mode == "slalom", "single ski on buoy course")
+	game.water_style = Water.Style.CARTOON
+	game._apply_water_style(false)
+	game._to_menu()
 
 
 func _test_water_styles(game: Game) -> void:
@@ -228,8 +297,7 @@ func _test_practice(game: Game) -> void:
 	var board := 0.0
 	var ski := 0.0
 	for skis in [false, true]:
-		game.practice_skis = skis
-		game._start_ride("practice")
+		game._start_ride("practice", Rider.Gear.SKIS if skis else Rider.Gear.BOARD)
 		game.waves.reset()
 		game.waves.warm_up(90)
 		game.phase = Game.Phase.PLAYING
@@ -262,10 +330,12 @@ func _test_practice(game: Game) -> void:
 		"leaving ski practice restores the wakeboard wake")
 
 
-func _test_slalom(game: Game) -> void:
-	print("Slalom with bot")
+func _test_slalom(game: Game, gear: Rider.Gear) -> void:
+	print("Slalom with bot on ", Rider.LABELS[gear])
 	seed(7)
-	game._start_ride("slalom")
+	game._start_ride("slalom", gear)
+	game.clock = 0.0
+	game.travel = 0.0
 	game.waves.reset()
 	game.waves.warm_up(90)
 	game.phase = Game.Phase.PLAYING

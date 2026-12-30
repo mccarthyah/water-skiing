@@ -1,6 +1,6 @@
-# Wake Riders
+# Tidal Boom
 
-Water skiing and wakeboarding on a simulated wake. Godot 4.8, runs in the
+Wakeboarding, water skiing, kneeboarding and tubing on a simulated wake. Godot 4.8 runs in the
 browser on phones (landscape) and desktop. Pick a water style on the main
 menu or while paused, or press **V** to cycle during a ride. The game blends
 between styles without restarting the run and saves your choice locally.
@@ -18,9 +18,14 @@ between styles without restarting the run and saves your choice locally.
 | Mode | Goal |
 | --- | --- |
 | Wakeboard | Two minutes of tricks, stars and kickers. Landing tricks builds a multiplier. |
-| Water Ski | Pass outside each buoy. Every full pass shortens the rope and speeds up the boat. Three lives. |
-| Free Ride | Wakeboarding with no clock. |
-| Practice | Pick a wakeboard or water skis, then ride the open water with no clock and no scores. |
+| Water Ski | Pick two skis or a single slalom ski. Pass outside each buoy. Every full pass shortens the rope and speeds up the boat. Three lives. |
+| Free Ride | Choose any of the five rides, collect stars and hit ramps with no time limit. |
+| Practice | Try all five rides without a timer or saved records. |
+
+The single ski has inline bindings and turns more sharply than the pair.
+The kneeboard sits low and needs a full turn to land a spin forwards.
+The seated tube drifts wider and bounces over wakes. Its tow line connects
+to the inflatable, so the rider holds both side grips throughout the ride.
 
 ## Controls
 
@@ -30,6 +35,8 @@ between styles without restarting the run and saves your choice locally.
 | Jump | Hold JUMP to load, release to pop | Space |
 | Spin / flip (after a jump or kicker) | Stick sideways / up and down | Arrows or WASD |
 | Grab | Hold GRAB in the air | Shift |
+| Tube bounce | Hold BOUNCE and release | Hold Space and release |
+| Tighter tube turns | Hold BRACE while steering | Hold Shift while steering |
 | Pause | II button | P or Esc |
 | Switch water style | Water selector on the main or pause menu | V, including mid-ride |
 
@@ -88,8 +95,9 @@ follow the same height curve as the launch physics in `scripts/course.gd`.
 
 Godot imports `assets/athlete.glb` directly. The 15-bone skin uses vertex
 colours and three materials. `scripts/athlete.gd` drives the bones from the
-rider's current stance, board positions and tow line. The skis, wakeboard
-and handle remain separate so the same rig works with either gear.
+rider's current stance, board positions and tow line. The equipment and
+handle remain separate so the same rig works with all five rides.
+`scripts/tow_gear.gd` builds the single ski, kneeboard and tube.
 
 To regenerate the model from source, run the following from the project
 root with Blender 5.3 on your path. It overwrites the GLB and writes an
@@ -108,7 +116,7 @@ Good places to start tuning:
 
 - Wake size: `Game.WAKE_BOARD` and `Game.WAKE_SKI`; boat speed: `Game._set_boat()`
 - Light and shadows use `Game.SUN_DIR`, `SUN_COLOR`, `SUN_ENERGY` and `SKY_AMBIENT`. Tune foam and water colours in `shaders/water_surface.gdshaderinc`.
-- Practice gear (wakeboard or water skis): `Game.practice_skis`, set by the menu
+- Gear and handling parameters are defined alongside `Rider.Gear` in `scripts/rider.gd`.
 - Pop, spin and flip speed, landing tolerance: top of `rider.gd`, `_ride()`
 - Rope lengths: `Game.ROPES`; buoy width and kicker shape: top of `course.gd`
 
@@ -124,5 +132,6 @@ Open the folder in Godot 4.8, or from a shell:
 the export uses. Single-threaded matters: GitHub Pages cannot send the headers
 that threaded builds need.
 
-Debug links: `?mode=wake|slalom|free|practice`, plus `&gear=ski` for a ski
-practice ride, `&bot=1` for autopilot and `&skip=20` to fast-forward 20 seconds.
+Debug links use `?mode=wake|slalom|free|practice`. Add `&gear=board|ski|slalom|knee|tube`
+for Free Ride and Practice, or `&gear=slalom` for the single ski on the buoy course.
+Use `&bot=1` for autopilot and `&skip=20` to fast-forward 20 seconds.
