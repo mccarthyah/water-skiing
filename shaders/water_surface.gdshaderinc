@@ -6,7 +6,9 @@ uniform sampler2D field_cur : filter_nearest, repeat_disable;
 uniform sampler2D cells : filter_linear_mipmap, repeat_enable;
 // Cartoon, Cel-shaded, Realistic, Bioluminescent. Only active terms run.
 uniform vec4 styles = vec4(1.0, 0.0, 0.0, 0.0);
-uniform float bank_origin;
+uniform sampler2D banks : filter_linear, repeat_enable;
+uniform float bank_period;
+uniform vec4 bank_frame;
 #ifdef REFRACTION
 uniform sampler2D scene_color : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
@@ -192,18 +194,13 @@ vec3 reflection(vec3 ray, vec3 eye, mat4 view_projection) {
 	return sky;
 }
 
-// Sample the same bank cross-sections as Scenery._shore (10 m spacing).
-float bank(float z, float side) {
-	float a = z * (TAU / 560.0);
-	return 40.0 + 5.0 * sin(a * 5.0 + side) + 3.0 * sin(a * 11.0 + side * 2.0);
-}
-
+// Undo the boat's heading and sample the same sections as both bank meshes.
 float bank_distance() {
-	float z = (v_pos.z - bank_origin) * 0.1;
-	float base = floor(z) * 10.0;
-	float side = sign(v_pos.x);
-	float shore = mix(bank(base, side), bank(base + 10.0, side), fract(z));
-	return shore + 0.6 / 0.28 - abs(v_pos.x);
+	vec2 axis = bank_frame.zw;
+	vec2 p = bank_frame.xy + vec2(dot(v_pos.xz, axis), dot(v_pos.xz, vec2(-axis.y, axis.x)));
+	float u = p.y / bank_period + 0.5 / float(textureSize(banks, 0).x);
+	vec2 edges = texture(banks, vec2(u, 0.5)).rg;
+	return min(p.x - edges.x, edges.y - p.x) + 0.6 / 0.28;
 }
 
 // Sunlight on a sandy bed. Project the viewing ray through the moving

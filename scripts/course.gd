@@ -14,6 +14,7 @@ const SPAWN_Z := -170.0
 const BUOY_X := 7.6
 const BUOYS_PER_PASS := 6
 
+var scenery: Scenery
 var items: Array[Dictionary] = []
 var mode := ""
 var _next_at := 0.0
@@ -93,14 +94,12 @@ func advance(dt: float, speed: float, distance: float, rider: Rider) -> void:
 			"star":
 				# Stars bob and spin; collected when the rider passes close.
 				y = it.y + sin(_t * 3.0 + it.z * 0.2) * 0.12
-				node.rotation.y = _t * 3.0
 				if not it.done and rider.state != Rider.State.FALLEN:
 					if Vector3(it.x, y, it.z).distance_to(rider.pos + Vector3(0, 0.8, 0)) < 1.45:
 						it.done = true
 						node.visible = false
 						star_taken.emit(Vector3(it.x, y, it.z))
 			"buoy":
-				y = _bob(it)
 				if not it.done and it.z >= rider.pos.z:
 					it.done = true
 					# Cleared if the rider passed outside the buoy's x.
@@ -115,9 +114,7 @@ func advance(dt: float, speed: float, distance: float, rider: Rider) -> void:
 					arrow.visible = not pointed
 					arrow.position.y = 2.3 + absf(sin(_t * 5.0)) * 0.5
 					pointed = true
-			"gate":
-				y = _bob(it)
-		node.position = Vector3(it.x, y, it.z)
+		_place(it, y)
 	# Remove items that have streamed past the rider.
 	for i in range(items.size() - 1, -1, -1):
 		if items[i].z > 46.0:
@@ -153,15 +150,21 @@ static func _deck_height(t: float) -> float:
 	return -0.1 + (RAMP_HEIGHT + 0.1) * pow(t, 1.35)
 
 
-func _bob(it: Dictionary) -> float:
-	return get_parent().surface(it.x, it.z) if it.z > -60.0 else 0.0
+func _place(it: Dictionary, y: float) -> void:
+	var pose := scenery.course_transform(it.x, it.z)
+	if it.type == "star":
+		pose.basis = Basis(Vector3.UP, _t * 3.0)
+	elif it.type in ["gate", "buoy"] and it.z > -60.0:
+		y = get_parent().surface(pose.origin.x, pose.origin.z)
+	pose.origin.y = y
+	it.node.transform = pose
 
 
 func _add(type: String, x: float, z: float, node: Node3D, extra := {}) -> void:
 	add_child(node)
-	node.position = Vector3(x, 0, z)
 	var it := {"type": type, "x": x, "z": z, "node": node, "done": false}
 	it.merge(extra)
+	_place(it, it.get("y", 0.0))
 	items.append(it)
 
 

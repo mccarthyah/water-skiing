@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_menu(game)
 	_test_new_game(game)
 	_test_water_styles(game)
+	_test_river(game.scenery)
 	_test_equipment(game)
 	seed(7) # after Game._ready, which randomizes
 	_test_wakeboard(game)
@@ -122,6 +123,38 @@ func _test_new_game(game: Game) -> void:
 	sheet.draw_sheet()
 	check(sheet.cut < 0.01 and sheet._mist.visible_instance_count == 0, "plume dissipates on release")
 	game._to_menu()
+
+
+func _test_river(shore: Scenery) -> void:
+	print("River")
+	var length := shore._route.get_baked_length()
+	var start := shore.course_transform(7.4, -170.0)
+	var narrow := INF
+	var wide := 0.0
+	var left := false
+	var right := false
+	var clearance := INF
+	for i in 500:
+		shore.advance(length / 500.0 / 10.0, 10.0)
+		var z := shore._boat.y
+		var width := (shore._bank(z, -1) + shore._bank(z, 1)) * cos(shore.rotation.y)
+		narrow = minf(narrow, width)
+		wide = maxf(wide, width)
+		left = left or shore.turn_acceleration > 1.0
+		right = right or shore.turn_acceleration < -1.0
+		# Test both sides at a wide cut and at the outermost star lane ahead.
+		for side: float in [-1, 1]:
+			for lane in [Vector3(side * 16, 0, 16), shore.course_transform(side * 10.5, -180).origin]:
+				var p: Vector3 = lane * shore.basis
+				var map_pos := shore._boat + Vector2(p.x, p.z)
+				for bank: float in [-1, 1]:
+					clearance = minf(clearance, shore._bank(map_pos.y, bank) - bank * map_pos.x)
+	check(left and right and narrow < 50 and wide > 80, "river turns both ways and changes width")
+	check(clearance > 1.0, "wide cuts and distant stars stay inside the banks")
+	check(start.origin.distance_to(shore.course_transform(7.4, -170).origin) < 0.001,
+		"course returns to the same position after a full loop")
+	check(shore.course_transform(7.4, 16).origin == Vector3(7.4, 0, 16),
+		"ramp lines up with its collision lane at the rider")
 
 
 func _test_equipment(game: Game) -> void:

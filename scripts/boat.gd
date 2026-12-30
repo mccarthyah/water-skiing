@@ -88,11 +88,11 @@ func tow_point(anchor: Vector3) -> Vector3:
 
 
 ## A planing hull heaves and trims a little as it crosses the chop.
-## chop_bow/chop_stern are the wave heights at the bow and stern; side_pull
-## is the lateral pull from the rope, which rolls the boat slightly.
-func ride(dt: float, chop_bow: float, chop_stern: float, side_pull: float) -> void:
+## The hull leans into bends while the rider pulls on the tower.
+func ride(dt: float, chop_bow: float, chop_stern: float, side_pull: float, turn_acceleration: float) -> void:
 	_t += dt
 	var k := 1.0 - exp(-6.0 * dt) ## exponential smoothing factor
 	_body.position.y = lerpf(_body.position.y, (chop_bow + chop_stern) * 0.6 + 0.02 * sin(_t * 9.0), k)
 	_body.rotation.x = lerpf(_body.rotation.x, 0.045 + (chop_bow - chop_stern) * 0.12, k)
-	_body.rotation.z = lerpf(_body.rotation.z, -side_pull * 0.05, k)
+	var bank := clampf(turn_acceleration * 0.035, -0.11, 0.11)
+	_body.rotation.z = lerpf(_body.rotation.z, bank - side_pull * 0.05, k)

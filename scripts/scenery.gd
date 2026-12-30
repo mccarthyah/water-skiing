@@ -1,10 +1,19 @@
 class_name Scenery
 extends Node3D
-## Endless lake: shoreline chunks that recycle, far hills and clouds.
+## The river repeats along -Z. Rotate the landscape into the boat's frame
+## so the wake solver and rider can keep travelling straight ahead.
 
 const CHUNK := 80.0
-const COUNT := 7
+const COUNT := 10
+const PERIOD := CHUNK * COUNT
+const SECTIONS := 20
+const STEP := CHUNK / SECTIONS
 
+var banks: ImageTexture
+var turn_acceleration := 0.0
+var _route := Curve2D.new()
+var _distance := 60.0
+var _boat: Vector2
 var _chunks: Array[Node3D] = []
 var _clouds: Array[Node3D] = []
 var _drawn := Node3D.new()
@@ -12,13 +21,22 @@ var _alpine: AlpineLake
 
 
 func _ready() -> void:
+	# Bake distance along the bends so boat speed stays constant through turns.
+	for i in int(PERIOD) + 1:
+		_route.add_point(Vector2(_center(-i), -i))
+	# Store both edges in one repeating texture. Linear filtering matches the
+	# triangles connecting successive shoreline cross-sections.
+	var edges := Image.create(COUNT * SECTIONS, 1, false, Image.FORMAT_RGH)
+	for i in edges.get_width():
+		var z := i * STEP
+		edges.set_pixel(i, 0, Color(-_bank(z, -1.0), _bank(z, 1.0), 0.0))
+	banks = ImageTexture.create_from_image(edges)
 	add_child(_drawn)
 	var pine := _pine()
 	var round_tree := _round_tree()
 	for i in COUNT:
 		var c := Node3D.new()
 		_drawn.add_child(c)
-		c.position.z = 60.0 - i * CHUNK
 		_chunks.append(c)
 		for side: float in [-1.0, 1.0]:
 			_shore(c, side, i)
@@ -29,6 +47,7 @@ func _ready() -> void:
 			_cabin(c, -1.0 if i % 2 == 0 else 1.0, i)
 	_far_hills()
 	_make_clouds()
+	advance(0.0, 0.0)
 
 
 func set_realistic(enabled: bool, noise: Texture2D) -> void:
@@ -43,31 +62,65 @@ func set_realistic(enabled: bool, noise: Texture2D) -> void:
 			_alpine.align_banks(_chunks)
 
 
-## Move the shoreline chunks and clouds with the boat. Each chunk wraps
-## back by the full loop length when it streams past the rider.
 func advance(dt: float, speed: float) -> void:
-	for c in _chunks:
-		c.position.z += speed * dt
-		if c.position.z > 60.0 + CHUNK * 0.5:
-			c.position.z -= CHUNK * COUNT ## recycle to the far end
+	_distance = fposmod(_distance + speed * dt, _route.get_baked_length())
+	_boat = _route.sample_baked(_distance)
+	rotation.y = -_heading(_boat.y)
+	# Signed curvature over a short stretch of river, positive for a left turn.
+	var bend := _heading(_boat.y - STEP) - _heading(_boat.y + STEP)
+	turn_acceleration = speed * speed * bend * cos(rotation.y) / (2.0 * STEP)
+	for i in COUNT:
+		var z := wrapf(-i * CHUNK - _boat.y, 160.0 - PERIOD, 160.0)
+		_chunks[i].position = Vector3(-_boat.x, 0, z)
 	for c in _clouds:
 		c.position.x = wrapf(c.position.x + dt * 1.5, -380.0, 380.0) ## drift sideways
 	if _alpine and _alpine.visible:
 		_alpine.align_banks(_chunks) ## keep Realistic banks in sync with the chunks
 
 
-func bank_origin() -> float:
-	return _chunks[0].position.z
+## Map boat-relative water vertices back to the river using the boat's
+## position and the direction of the river map's X axis in the scene.
+func bank_frame() -> Vector4:
+	return Vector4(_boat.x, _boat.y, basis.x.x, basis.x.z)
+
+
+## Bend distant features with the river, blending into the straight wake
+## before reaching the boat. At the rider, lanes match hit tests exactly.
+func course_transform(x: float, z: float) -> Transform3D:
+	var lane := Vector3(x, 0, z)
+	if z >= 0.0:
+		return Transform3D(Basis.IDENTITY, lane)
+	var s := _distance - z
+	var length := _route.get_baked_length()
+	var point := _route.sample_baked(fposmod(s, length))
+	point.y -= floorf(s / length) * PERIOD
+	var offset := point - _boat
+	var turn := rotation.y + _heading(point.y)
+	var center := basis * Vector3(offset.x, 0, offset.y)
+	var target := center + Basis(Vector3.UP, turn).x * x
+	var blend := smoothstep(0.0, 24.0, -z)
+	return Transform3D(Basis(Vector3.UP, turn * blend), lane.lerp(target, blend))
+
+
+func _center(z: float) -> float:
+	var a := z / PERIOD * TAU
+	return 23.0 * sin(3.0 * a + 0.35) + 9.0 * sin(2.0 * a - 0.7) + 3.0 * sin(5.0 * a + 1.4)
+
+
+func _heading(z: float) -> float:
+	return atan(_center(z + 0.5) - _center(z - 0.5))
 
 
 func _bank(z: float, side: float) -> float:
-	# Periodic in the full loop so chunks always join
-	var a := z / (CHUNK * COUNT) * TAU
-	return 40.0 + 5.0 * sin(a * 5.0 + side) + 3.0 * sin(a * 11.0 + side * 2.0)
+	# Widen oblique cross-sections to preserve carving room on the bends.
+	var a := z / PERIOD * TAU
+	var width := 33.0 + 8.0 * sin(4.0 * a + 0.8) + 4.0 * sin(7.0 * a - 0.4)
+	width += 1.4 * sin(13.0 * a + side)
+	return side * _center(z) + width / cos(_heading(z))
 
 
 func _ground(z: float, d: float, side: float) -> float:
-	var a := z / (CHUNK * COUNT) * TAU
+	var a := z / PERIOD * TAU
 	var hill := 0.55 + 0.3 * sin(a * 7.0 + side * 1.7) + 0.15 * sin(a * 16.0)
 	return -0.6 + minf(d, 6.0) * 0.28 + maxf(d - 6.0, 0.0) * 0.3 * hill
 
@@ -78,13 +131,12 @@ func _shore(c: Node3D, side: float, index: int) -> void:
 	st.set_smooth_group(-1)
 	var ds := [0.0, 2.5, 5.0, 9.0, 20.0, 42.0, 75.0]
 	var cols := [Color("f7dfa0"), Color("f2d388"), Color("9ddc6c"), Color("7ccb5b"), Color("62b957"), Color("4fa65a")]
-	var rows := 9
 	var z0 := -index * CHUNK
-	for r in rows - 1:
+	for r in SECTIONS:
 		for k in ds.size() - 1:
 			var q := []
 			for o: Array in [[r, k], [r + 1, k], [r + 1, k + 1], [r, k + 1]]:
-				var z: float = (o[0] / float(rows - 1) - 0.5) * CHUNK
+				var z: float = o[0] * STEP - CHUNK * 0.5
 				var d: float = ds[o[1]]
 				q.append(Vector3(side * (_bank(z0 + z, side) + d), _ground(z0 + z, d, side), z))
 			st.set_color(cols[k])

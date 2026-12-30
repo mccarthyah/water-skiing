@@ -30,7 +30,7 @@ func build(shore: Scenery, noise: Texture2D) -> void:
 
 func align_banks(chunks: Array[Node3D]) -> void:
 	for i in _banks.size():
-		_banks[i].position.z = chunks[i].position.z
+		_banks[i].position = chunks[i].position
 
 
 func _mesh(parent: Node3D, shape: Mesh, material: Material) -> void:
@@ -128,11 +128,11 @@ func _populate(chunk: Node3D, shore: Scenery, index: int) -> void:
 	for bank in 2:
 		var side := -1.0 if bank == 0 else 1.0
 		var cabin := index % 3 == 1 and side == (-1.0 if index % 2 == 0 else 1.0)
-		for row in 8:
-			var z := -40.0 + row * 10.0
+		for row in Scenery.SECTIONS:
+			var z := -Scenery.CHUNK * 0.5 + row * Scenery.STEP
 			for k in BANK_WIDTHS.size() - 1:
 				for corner in [0, 1, 2, 0, 2, 3]:
-					var zz := z + (10.0 if corner in [1, 2] else 0.0)
+					var zz := z + (Scenery.STEP if corner in [1, 2] else 0.0)
 					var d: float = BANK_WIDTHS[k + int(corner >= 2)]
 					var y := shore._ground(z0 + zz, d, side)
 					var x := shore._bank(z0 + zz, side) + d

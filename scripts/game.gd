@@ -149,7 +149,7 @@ func _build_world() -> void:
 	add_child(scenery)
 	water = Water.new()
 	add_child(water)
-	water.setup(waves)
+	water.setup(waves, scenery.banks)
 	_sky.set_shader_parameter("cloud_noise", water.turbulence)
 	water.set_sun(SUN_DIR, SUN_COLOR)
 	_build_sun_node()
@@ -159,6 +159,7 @@ func _build_world() -> void:
 	boat = Boat.new()
 	add_child(boat)
 	course = Course.new()
+	course.scenery = scenery
 	add_child(course)
 	rider = Rider.new()
 	rider.game = self
@@ -610,8 +611,8 @@ func _physics_process(dt: float) -> void:
 	waves.advance(dt)
 	rider.step(dt)
 	water.spray.step(dt, rider, water_speed, rider.state == Rider.State.RIDING and not rider.on_ramp)
-	course.advance(dt, water_speed, distance, rider)
 	scenery.advance(dt, water_speed)
+	course.advance(dt, water_speed, distance, rider)
 	_disturb_water()
 
 	# Respawn timer: when it expires, put the rider back on the water.
@@ -687,14 +688,15 @@ func _process(dt: float) -> void:
 	if rider.gear == Rider.Gear.TUBE:
 		shadow.z += 0.48 ## the tube's shadow is offset toward the tow
 	# Boat heaves on the chop and pulls sideways with the rope tension.
-	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
+	var pull := clampf(rider.pos.x * rider.tension / 9000.0, -1, 1)
+	boat.ride(dt, chop(0, -3), chop(0, 2), pull, scenery.turn_acceleration)
 	# Both endpoints must use this frame's boat trim and hand positions.
 	rider.model.pose(rider, dt)
 	_draw_rope()
 	_drive_spray()
 	_move_camera(dt)
 	_wake_light.position = rider.pos + Vector3(0, 1.4, 1.4)
-	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera, scenery.bank_origin())
+	water.sync(waves, travel, clock, shadow, _boat_shadow(), _camera, scenery.bank_frame())
 	if phase == Phase.PLAYING:
 		sfx.loops(water_speed / 10.0 + rider.tension / 9000.0, rider.spray if rider.state == Rider.State.RIDING else 0.0)
 		var info := ""

@@ -91,7 +91,10 @@ the sky reflection and skips the mirror and screen copies.
 `scripts/alpine_lake.gd` builds the Realistic landscape the first time you
 select it. Distant ridges stay on the horizon while the pines, reeds and
 boulders move with the banks. The other styles keep the original scenery.
-Both landscapes use the same shoreline and dock locations.
+Both landscapes follow the same winding river. The boat follows the bends
+automatically, so you can focus on carving as the channel narrows and widens.
+Tune the route and bank widths in `scripts/scenery.gd` with `_center` and
+`_bank`. The water shader samples the same bank positions for the shallows.
 
 Realistic also swaps in the timber lodge, sport towboat, floating ramp and
 adult rider models. The changes happen halfway through the water transition.
