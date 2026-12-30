@@ -401,7 +401,6 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	for i in _spray.size():
 		_spray[i].visible = not paddling
 		_spray[i].emitting = not paddling and i >= 2
-	water.set_rapids(paddling)
 	hud.touch.paddling = paddling
 	if paddling:
 		course.start("")
@@ -411,6 +410,7 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		add_child(rapids)
 		scenery.reset_route()
 		rapids.build(mode == "kayak", scenery)
+		water.set_rapids(true)
 		rapids.gate.connect(_on_gate)
 		rapids.impact.connect(_on_rock)
 		travel = 0.0
@@ -418,6 +418,7 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		_cam_pos = Vector3(0, 3.3, 7)
 		_cam_look = Vector3(0, 0, -4)
 		return
+	water.set_rapids(false)
 	rider.model.set_realistic(_style_weights.z >= 0.5, rider)
 	if mode == "wake" and gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]:
 		gear = Rider.Gear.BOARD
@@ -719,7 +720,7 @@ func _race(dt: float) -> void:
 		power = true
 	rapids.step(dt, steer, power, brace, scenery)
 	distance = rapids.distance
-	travel = fposmod(distance, 200.0)
+	travel = distance
 	clock = fposmod(clock + dt, TAU * 10.0)
 	water_speed = rapids.speed
 	if distance >= Rapids.LENGTH:

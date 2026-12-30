@@ -101,6 +101,9 @@ func set_sun(dir: Vector3, color: Color) -> void:
 
 
 func set_rapids(active: bool) -> void:
+	if active:
+		_mat.set_shader_parameter("rapid_field", Rapids.field_texture)
+		_mat.set_shader_parameter("rapid_scale", float(Rapids.CELLS_PER_M))
 	_mat.set_shader_parameter("rapids", active)
 	spray.visible = not active
 

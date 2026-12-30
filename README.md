@@ -41,8 +41,9 @@ to the inflatable, so the rider holds both side grips throughout the ride.
 
 Choose **Whitewater** from the main menu. Both races follow the same bends.
 The raft rolls less and takes longer to turn. The kayak accelerates to a
-higher speed and turns quickly. The current carries you forward, so you can
-release the paddle before tight turns. Brace to slow down, reduce drift and
+higher speed and turns quickly. Without paddling, both craft drift at about
+3.6 m/s in calm pools and up to 5.4 m/s through rapids. Steer into smoother
+water for more time to line up a gate. Brace to slow down, reduce drift and
 soften collisions.
 
 Pass between each pair of flags for 100 points. Consecutive gates raise
@@ -70,9 +71,10 @@ Let go of the stick before landing and the rider lines up the board.
 
 ## How the water works
 
-Whitewater uses standing waves and cross-currents in `scripts/rapids.gd`.
-The hull samples the same wave heights as the renderer at the bow, stern,
-center and both sides. The tow rides use the wake solver below.
+Whitewater uses a shared map of standing waves and current strength for the
+whole race. `scripts/rapids.gd` builds it once, including turbulent patches
+downstream of boulders. The hull samples the same wave heights as the renderer
+at the bow, stern, center and both sides. The tow rides use the wake solver below.
 
 `scripts/wave_field.gd` solves a linear dispersive (Boussinesq-type) wave
 equation on an 80 x 72 grid that travels with the boat. The hull is a pressure

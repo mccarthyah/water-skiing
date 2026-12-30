@@ -171,6 +171,12 @@ func _test_whitewater(game: Game) -> void:
 		var race := game.rapids
 		check(game.mode == mode and not game.boat.visible and not game.rider.visible
 			and not game._rope.visible and hud.touch.paddling, mode + " starts without a tow")
+		if i == 0:
+			_test_rapid_field(race)
+		for tick in 120:
+			game._physics_process(DT)
+		check(race.distance > 6 and race.distance < 9, mode + " starts at a gentle drift")
+		var coast := race.speed
 		hud.touch.stick.x = 1
 		hud.touch.jump = true
 		for tick in 45:
@@ -180,6 +186,7 @@ func _test_whitewater(game: Game) -> void:
 		else:
 			check(race.craft.position.x > first_turn and first_turn > 1, "kayak turns faster than raft")
 		var speed := race.speed
+		check(speed > coast + 2, mode + " gains speed under paddle power")
 		hud.touch.stick.x = 0
 		hud.touch.jump = false
 		hud.touch.grab = true
@@ -192,8 +199,9 @@ func _test_whitewater(game: Game) -> void:
 		game._physics_process(DT)
 		check(before == race.elapsed and pos == race.craft.position, "pause freezes the race")
 		game._resume()
-		race.distance = 37.0
-		race.craft.position.x = -6.2
+		var rock: Dictionary = race._features.filter(func(item): return item.kind == "rock").front()
+		race.distance = rock.at - 1.0
+		race.craft.position.x = rock.x
 		game._physics_process(DT)
 		check(race.hits == 1 and race.speed < 4, "boulder slows the " + mode)
 		game._play(mode)
@@ -214,6 +222,23 @@ func _test_whitewater(game: Game) -> void:
 		game._to_menu()
 		check(not game.rapids and game.boat.visible and game.rider.visible and game._rope.visible
 			and game.water.spray.visible and not hud.touch.paddling, "tow ride restored")
+
+
+func _test_rapid_field(race: Rapids) -> void:
+	var calm := INF
+	var rough := 0.0
+	var difference := 0.0
+	for start in range(0, 500, 10):
+		var energy := 0.0
+		for j in 20:
+			var z := -start - j * 0.5
+			var h := race.height(0, z)
+			energy += h * h
+			difference += absf(h - race.height(0, z - 200))
+		calm = minf(calm, energy)
+		rough = maxf(rough, energy)
+	check(rough > 0.5 and calm < 0.08, "rough stretches alternate with calm pools")
+	check(difference / 1000 > 0.08, "rapids do not repeat every 200 metres")
 
 
 func _test_equipment(game: Game) -> void:

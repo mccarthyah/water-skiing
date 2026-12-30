@@ -10,6 +10,8 @@ uniform sampler2D banks : filter_linear, repeat_enable;
 uniform float bank_period;
 uniform vec4 bank_frame;
 uniform bool rapids = false;
+uniform sampler2D rapid_field : filter_linear, repeat_disable;
+uniform float rapid_scale;
 #ifdef REFRACTION
 uniform sampler2D scene_color : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
@@ -20,7 +22,7 @@ uniform sampler2D lake_view : filter_linear, repeat_disable;
 uniform bool reflect_scene = false;
 uniform float phase = 0.0;
 uniform float crest_scale = 1.0;
-uniform float travel = 0.0; // metres travelled, wrapped at 200
+uniform float travel = 0.0; // metres travelled, wrapped at 200 for tow rides
 uniform float clock = 0.0;
 uniform vec4 rider_shadow = vec4(0.0, 0.0, 1.0, 0.0); // x, z, radius, opacity
 uniform vec4 boat_shadow = vec4(0.0, 0.0, 1.0, 0.0);
@@ -56,31 +58,28 @@ float chop(vec2 p) {
 		+ 0.02 * sin(TAU_200 * (31.0 * p.x + 40.0 * p.y) + clock * 3.0);
 }
 
-// Keep in sync with Rapids.height. Each frequency wraps after 200 metres.
-float rapid_height(vec2 w) {
-	float a = w.y * TAU_200;
-	float surge = 0.5 + 0.5 * sin(3.0 * a + 0.45 * sin(w.x * 0.34));
-	return (0.14 + 0.22 * surge) * sin(35.0 * a + 1.2 * sin(w.x * 0.8 + 4.0 * a))
-		+ 0.107 * sin(63.0 * a - w.x * 1.72) + 0.064 * sin(92.0 * a + w.x * 2.5);
-}
-
 void vertex() {
 	vec3 p = VERTEX;
 	if (rapids) {
 		// Move the dense part of the wake mesh upstream into the race line.
 		p.z -= 22.0;
 		p.z -= max(0.0, -p.z - 9.0) * 1.65;
-		vec2 w = vec2(p.x, p.z - travel);
-		float weight = 1.0 - smoothstep(28.0, 70.0, length(p.xz));
-		p.y = rapid_height(w) * weight;
-		vec2 dx = vec2(0.21, 0.0);
-		vec2 slope = vec2(rapid_height(w + dx) - rapid_height(w - dx),
-			rapid_height(w + dx.yx) - rapid_height(w - dx.yx)) * weight / 0.42;
+		// The hull uses this same map. The downstream axis points along -Z.
+		vec2 texel = 1.0 / vec2(textureSize(rapid_field, 0));
+		vec2 uv = vec2(0.5, 0.5 * texel.y) + vec2(p.x, travel - p.z) * rapid_scale * texel;
+		vec2 sample_flow = textureLod(rapid_field, uv, 0.0).rg;
+		float weight = (1.0 - smoothstep(28.0, 70.0, length(p.xz)))
+			* (1.0 - smoothstep(16.0, 20.0, abs(p.x)));
+		p.y = sample_flow.r * weight;
+		vec2 dx = vec2(texel.x, 0.0);
+		vec2 dz = vec2(0.0, -texel.y);
+		vec2 slope = vec2(textureLod(rapid_field, uv + dx, 0.0).r - textureLod(rapid_field, uv - dx, 0.0).r,
+			textureLod(rapid_field, uv + dz, 0.0).r - textureLod(rapid_field, uv - dz, 0.0).r) * (0.5 * rapid_scale * weight);
 		v_pos = p;
 		v_h = p.y;
 		v_wave = p.y * 3.0;
 		v_normal = normalize(vec3(-slope.x, 1.0, -slope.y));
-		v_foam = smoothstep(0.08, 0.46, p.y + 0.38 * abs(slope.y));
+		v_foam = smoothstep(0.08, 0.49, p.y + 0.43 * length(slope)) + sample_flow.g * weight * 0.14;
 		VERTEX = p;
 		NORMAL = v_normal;
 	} else {
@@ -157,9 +156,8 @@ vec3 whitewater(vec2 w) {
 		float gap = abs(v_pos.x - rider_shadow.x) - rider_shadow.z * 0.68 - 0.19 * behind;
 		float trail = (1.0 - smoothstep(0.0, 0.62, abs(gap + churn * 0.7)))
 			* smoothstep(-0.9, 0.3, behind) * (1.0 - smoothstep(1.0, 6.5, behind));
-		float river = smoothstep(22.0, 65.0, -v_pos.z) * (1.0 - smoothstep(80.0, 150.0, -v_pos.z));
-		float air = clamp(v_foam * 0.84 + 0.95 * trail + churn * (0.68 + river) + 0.14 * river, 0.0, 1.0);
-		float froth = smoothstep(0.21, 0.76, air + 0.75 * (grain - 0.5));
+		float air = clamp(v_foam * 0.89 + 0.95 * trail + churn * (0.28 + v_foam), 0.0, 1.0);
+		float froth = smoothstep(0.21, 0.76, air + 0.75 * (grain - 0.5)) * smoothstep(0.0, 0.16, air);
 		return vec3(air, froth, v_foam);
 	}
 	float ridge = smoothstep(0.58, 1.02, v_wave + churn * 0.56)
