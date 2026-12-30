@@ -9,6 +9,7 @@ const TITLES := preload("res://assets/menu/titles.png")
 const MODES := preload("res://assets/menu/modes.png")
 const GEAR := preload("res://assets/menu/gear.png")
 const NEW_GAME := preload("res://assets/menu/new_game.png")
+const WHITEWATER := preload("res://assets/menu/whitewater.png")
 const NAVY := Color("091d39")
 const SLATE := Color("173759")
 const CLOUD := Color("cbe7fc")
@@ -40,6 +41,10 @@ static func equipment(id: int) -> AtlasTexture:
 static func artwork(index: int) -> AtlasTexture:
 	# Leave a small inset at the two internal seams for mipmapped sampling.
 	return region(MODES, Rect2(4 + (index % 2) * 887, 4 + (index / 2) * 444, 879, 435))
+
+
+static func whitewater(row: int) -> AtlasTexture:
+	return region(WHITEWATER, Rect2(4, 5 + row * 512, 1016, 502))
 
 
 static func box(fill: Color, radius: int, border := Color.TRANSPARENT, thickness := 0) -> StyleBoxFlat:

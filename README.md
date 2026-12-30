@@ -1,6 +1,7 @@
 # Tidal Boom
 
-Wakeboarding, water skiing, kneeboarding and tubing on a simulated wake. Godot 4.8 runs in the
+Race a raft or kayak down whitewater, or try wakeboarding, water skiing,
+kneeboarding and tubing on a simulated wake. Godot 4.8 runs in the
 browser on phones (landscape) and desktop. Pick a water style on the main
 menu or while paused, or press **V** to cycle during a ride. The game blends
 between styles without restarting the run and saves your choice locally.
@@ -18,6 +19,7 @@ between styles without restarting the run and saves your choice locally.
 | Mode | Goal |
 | --- | --- |
 | New Game | Choose one of five rides and try to beat its high score. |
+| Whitewater | Paddle a four-person raft or solo kayak down a 720 m course with 17 gates. |
 | Free Ride | Choose any of the five rides, collect stars and hit ramps with no time limit. |
 | Practice | Try all five rides without a timer or saved records. |
 
@@ -35,6 +37,19 @@ The kneeboard sits low and needs a full turn to land a spin forwards.
 The seated tube drifts wider and bounces over wakes. Its tow line connects
 to the inflatable, so the rider holds both side grips throughout the ride.
 
+### Whitewater
+
+Choose **Whitewater** from the main menu. Both races follow the same bends.
+The raft rolls less and takes longer to turn. The kayak accelerates to a
+higher speed and turns quickly. The current carries you forward, so you can
+release the paddle before tight turns. Brace to slow down, reduce drift and
+soften collisions.
+
+Pass between each pair of flags for 100 points. Consecutive gates raise
+the multiplier up to 5×. Hitting a rock or missing a gate resets it.
+Finish under the checkered banner to earn 25 points per second under two
+minutes. You can still finish after two minutes. Each craft has its own record.
+
 ## Controls
 
 | | Touch | Keyboard |
@@ -45,12 +60,19 @@ to the inflatable, so the rider holds both side grips throughout the ride.
 | Grab | Hold GRAB in the air | Shift |
 | Tube bounce | Hold BOUNCE and release | Hold Space and release |
 | Tighter tube turns | Hold BRACE while steering | Hold Shift while steering |
+| Whitewater steering | Left thumb stick | Left/right arrows or A / D |
+| Paddle faster | Hold PADDLE | Hold Space |
+| Brace in rapids | Hold BRACE | Hold Shift |
 | Pause | II button | P or Esc |
 | Switch water style | Water selector on the main or pause menu | V, including mid-ride |
 
 Let go of the stick before landing and the rider lines up the board.
 
 ## How the water works
+
+Whitewater uses standing waves and cross-currents in `scripts/rapids.gd`.
+The hull samples the same wave heights as the renderer at the bow, stern,
+center and both sides. The tow rides use the wake solver below.
 
 `scripts/wave_field.gd` solves a linear dispersive (Boussinesq-type) wave
 equation on an 80 x 72 grid that travels with the boat. The hull is a pressure
@@ -165,5 +187,6 @@ the export uses. Single-threaded matters: GitHub Pages cannot send the headers
 that threaded builds need.
 
 Debug links use `?mode=new|free|practice` and `&gear=board|ski|slalom|knee|tube`.
+Whitewater races use `?mode=raft` or `?mode=kayak`.
 The older `?mode=wake` and `?mode=slalom` links still work.
 Use `&bot=1` for autopilot and `&skip=20` to fast-forward 20 seconds.

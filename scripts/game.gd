@@ -27,6 +27,7 @@ var sfx: Sfx
 var water: Water
 var boat: Boat
 var scenery: Scenery
+var rapids: Rapids
 var bot := Bot.new()
 
 var phase := Phase.MENU
@@ -43,7 +44,7 @@ var time_left := WAKE_TIME
 var lives := 3
 var buoys := 0
 var level := 0
-var best := {"wake": 0, "slalom": 0, "single": 0, "knee": 0, "tube": 0, "free": 0, "practice": 0}
+var best := {"wake": 0, "slalom": 0, "single": 0, "knee": 0, "tube": 0, "free": 0, "practice": 0, "raft": 0, "kayak": 0}
 var headless_test := false ## set by tests: no auto-pause or resolution changes
 var bot_override := false ## let the autopilot ride a scored run
 
@@ -113,7 +114,7 @@ func _debug_start() -> void:
 		return
 	var arg := func(key: String) -> String:
 		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s')||''" % key))
-	if arg.call("mode") not in ["new", "wake", "slalom", "free", "practice"]:
+	if arg.call("mode") not in ["new", "wake", "slalom", "free", "practice", "raft", "kayak"]:
 		return
 	var gears := {"ski": Rider.Gear.SKIS, "slalom": Rider.Gear.SLALOM, "knee": Rider.Gear.KNEE, "tube": Rider.Gear.TUBE}
 	_play(arg.call("mode"), gears.get(arg.call("gear"), Rider.Gear.BOARD))
@@ -259,7 +260,7 @@ func _blend_water(weights: Vector4) -> void:
 	var detailed := realistic >= 0.5 ## at least half Realistic swaps in detail
 	scenery.set_realistic(detailed, water.turbulence)
 	boat.set_realistic(detailed)
-	if rider.model.realistic != detailed:
+	if not rapids and rider.model.realistic != detailed:
 		rider.model.set_realistic(detailed, rider)
 		if phase == Phase.PAUSED:
 			_draw_rope() ## paused, so refresh the rope for the new model
@@ -354,8 +355,9 @@ func ramp_at(x: float, z: float) -> float:
 
 func splash(at: Vector3, strength: float) -> void:
 	# Push a wave crest and foam at the splash point, and fire a particle burst.
-	waves.push(at.x, at.z, 2.6 * strength, 1.0)
-	waves.add_foam(at.x, at.z, 1.15, 0.7 + strength)
+	if not rapids:
+		waves.push(at.x, at.z, 2.6 * strength, 1.0)
+		waves.add_foam(at.x, at.z, 1.15, 0.7 + strength)
 	var p := _burst[_burst_i]
 	_burst_i = (_burst_i + 1) % _burst.size() ## round-robin the burst emitters
 	p.position = Vector3(at.x, at.y + 0.1, at.z)
@@ -389,6 +391,34 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	_respawn_in = -1.0
 	_finish_in = -1.0
 	bot = Bot.new()
+	if rapids:
+		rapids.hide()
+		rapids.queue_free()
+		rapids = null
+	var paddling := mode in Rapids.LABELS
+	for node: Node3D in [boat, rider, _rope, course]:
+		node.visible = not paddling
+	for i in _spray.size():
+		_spray[i].visible = not paddling
+		_spray[i].emitting = not paddling and i >= 2
+	water.set_rapids(paddling)
+	hud.touch.paddling = paddling
+	if paddling:
+		course.start("")
+		hud.touch.tubing = false
+		hud.touch.slalom = false
+		rapids = Rapids.new()
+		add_child(rapids)
+		scenery.reset_route()
+		rapids.build(mode == "kayak", scenery)
+		rapids.gate.connect(_on_gate)
+		rapids.impact.connect(_on_rock)
+		travel = 0.0
+		water_speed = rapids.speed
+		_cam_pos = Vector3(0, 3.3, 7)
+		_cam_look = Vector3(0, 0, -4)
+		return
+	rider.model.set_realistic(_style_weights.z >= 0.5, rider)
 	if mode == "wake" and gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]:
 		gear = Rider.Gear.BOARD
 	elif mode == "slalom" and gear != Rider.Gear.SLALOM:
@@ -421,10 +451,13 @@ func _play(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	sfx.shot("click")
 	_go_fullscreen()
 	_start_ride(new_mode, gear)
-	waves.reset()
-	waves.warm_up(90)
 	phase = Phase.PLAYING
 	hud.show_play()
+	if rapids:
+		hud.toast(Rapids.LABELS[mode], "Aim between flags", Hud.SUN)
+		return
+	waves.reset()
+	waves.warm_up(90)
 	var tip: String = {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Collect stars and ride as far as you like", "practice": "Try the ramps at your own pace"}[mode]
 	if rider.gear == Rider.Gear.TUBE:
 		tip = "Brace to turn tighter. Release Bounce to hop." if hud.touch.used else "Hold Shift to brace. Release Space to bounce."
@@ -447,8 +480,14 @@ func _resume() -> void:
 
 
 func _on_play_pressed(m: String) -> void:
+	if m in Rapids.LABELS:
+		_play(m)
+		return
 	sfx.shot("click")
-	hud.choose_gear(m)
+	if m == "whitewater":
+		hud.choose_whitewater()
+	else:
+		hud.choose_gear(m)
 
 
 func _to_menu() -> void:
@@ -466,9 +505,16 @@ func _game_over() -> void:
 	var record: bool = score > best[key] and mode != "practice"
 	if record:
 		best[key] = score
-		_save()
+		if not headless_test:
+			_save()
 	sfx.shot("big" if record else "good")
-	var body := "%s\nScore  %d\nBest  %d" % [Rider.LABELS[rider.gear], score, best[key]]
+	var title: String = Rapids.LABELS[mode] if rapids else Rider.LABELS[rider.gear]
+	var body := "%s\nScore  %d\nBest  %d" % [title, score, best[key]]
+	if rapids:
+		hud.set_stats(score, "Finished", 1)
+		hud.hint("")
+		body += "\n%.1f s    ·    %d/%d gates    ·    Rock hits  %d" % [rapids.elapsed, rapids.passed, Rapids.LANES.size(), rapids.hits]
+		body += "\nTime bonus  +%d" % rapids.time_bonus()
 	if mode == "slalom":
 		body = "%d buoys, rope down to %.1f m\n%s" % [buoys, rider.rope_length, body]
 	hud.show_panel("NEW BEST!" if record and score > 0 else "NICE RIDE!", body, "RIDE AGAIN", _play.bind(mode, rider.gear))
@@ -488,6 +534,25 @@ func _next_pass(lead: float) -> void:
 
 
 # --- Events -------------------------------------------------------------------
+
+func _on_gate(cleared: bool) -> void:
+	if cleared:
+		score += 100 * combo
+		sfx.shot("star", -8, 0.9 + 0.09 * combo)
+		hud.toast("+%d" % (100 * combo), "Gate %d" % rapids.passed, Hud.SUN)
+		combo = mini(5, combo + 1)
+	else:
+		combo = 1
+		sfx.shot("miss")
+		hud.toast("MISSED", "Aim between the flags", Hud.CORAL)
+
+
+func _on_rock(braced: bool) -> void:
+	combo = 1
+	_shake = 0.18 if braced else 0.52
+	splash(rapids.craft.position, 0.45)
+	hud.toast("BRACED" if braced else "ROCK HIT", "Paddle to regain speed", Hud.CORAL)
+
 
 func _bump_combo() -> void:
 	combo = mini(combo + 1, 5)
@@ -600,6 +665,10 @@ func _physics_process(dt: float) -> void:
 	if phase == Phase.PAUSED or (hud.portrait() and phase == Phase.PLAYING):
 		return
 	var playing := phase == Phase.PLAYING
+	if rapids:
+		if playing:
+			_race(dt)
+		return
 	# Real player reads input; otherwise the autopilot drives the run.
 	if playing and not bot_override:
 		_read_input()
@@ -640,15 +709,37 @@ func _physics_process(dt: float) -> void:
 			_game_over()
 
 
-func _read_input() -> void:
+func _race(dt: float) -> void:
 	var t := hud.touch
+	var steer := _steering()
+	var power := Input.is_physical_key_pressed(KEY_SPACE) or t.jump
+	var brace := Input.is_physical_key_pressed(KEY_SHIFT) or t.grab
+	if bot_override:
+		steer = rapids.auto_steer()
+		power = true
+	rapids.step(dt, steer, power, brace, scenery)
+	distance = rapids.distance
+	travel = fposmod(distance, 200.0)
+	clock = fposmod(clock + dt, TAU * 10.0)
+	water_speed = rapids.speed
+	if distance >= Rapids.LENGTH:
+		score += rapids.time_bonus()
+		_game_over()
+
+
+func _steering() -> float:
 	var x := Input.get_axis("ui_left", "ui_right")
 	if Input.is_physical_key_pressed(KEY_A): x -= 1.0
 	if Input.is_physical_key_pressed(KEY_D): x += 1.0
+	return clampf(x + hud.touch.stick.x, -1.0, 1.0)
+
+
+func _read_input() -> void:
+	var t := hud.touch
 	var y := Input.get_axis("ui_up", "ui_down")
 	if Input.is_physical_key_pressed(KEY_W): y -= 1.0
 	if Input.is_physical_key_pressed(KEY_S): y += 1.0
-	rider.steer = clampf(x + t.stick.x, -1.0, 1.0)
+	rider.steer = _steering()
 	rider.pitch_in = clampf(y + t.stick.y, -1.0, 1.0)
 	# A thumb steering hard sideways should not also flip
 	if absf(rider.pitch_in) < absf(rider.steer) * 0.9:
@@ -675,6 +766,9 @@ func _disturb_water() -> void:
 
 func _process(dt: float) -> void:
 	if phase == Phase.PAUSED:
+		return
+	if rapids:
+		_show_race(dt)
 		return
 	# Rider contact shadow on the water: position, radius and opacity.
 	# Airborne riders cast a larger, darker shadow that grows with height.
@@ -713,6 +807,28 @@ func _process(dt: float) -> void:
 			elif rider.gear == Rider.Gear.TUBE:
 				tip = "Arrows to steer. Shift to brace. Hold Space and release to bounce."
 		hud.hint(tip)
+	_tune_resolution(dt)
+
+
+func _show_race(dt: float) -> void:
+	var pos := rapids.craft.position
+	var k := 1.0 - exp(-dt * 6.0)
+	var eye := Vector3(pos.x * 0.96, 3.25 + pos.y * 0.32, 6.25)
+	if not rapids.kayak:
+		eye += Vector3(0, 0.8, 1.45)
+	_cam_pos = _cam_pos.lerp(eye, k)
+	_cam_look = _cam_look.lerp(Vector3(pos.x * 0.75, 0.16, -4.7), k)
+	_shake = maxf(0, _shake - dt)
+	_camera.look_at_from_position(_cam_pos + Vector3.UP * sin(clock * 48) * _shake * 0.24, _cam_look)
+	_camera.fov = lerpf(_camera.fov, 55.0 + water_speed * 0.52, k)
+	_wake_light.position = pos + Vector3(0, 2, 1)
+	var shadow := Vector4(pos.x, pos.z, 0.72 if rapids.kayak else 1.58, 0.6)
+	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, scenery.bank_frame())
+	if phase == Phase.PLAYING:
+		sfx.loops(0, rapids.intensity)
+		var info := "%d m left    %.1f s    %d/%d gates" % [ceili(Rapids.LENGTH - distance), rapids.elapsed, rapids.passed, Rapids.LANES.size()]
+		hud.set_stats(score, info, combo)
+		hud.hint("A/D or arrows to steer. Hold Space to paddle or Shift to brace." if distance < 120 and not hud.touch.used else "")
 	_tune_resolution(dt)
 
 

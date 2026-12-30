@@ -24,6 +24,7 @@ var _panel_title: Label
 var _panel_body: Label
 var _panel_main: Button
 var _gear_row: HBoxContainer
+var _paddle_row: HBoxContainer
 var _gear_mode: String
 var _rotate: Control
 var _score: Label
@@ -90,6 +91,10 @@ func show_play() -> void:
 	_panel.visible = false
 	_play.visible = true
 	touch.active = true
+	# Keep gate feedback above the horizon so the next flags stay visible.
+	var top := 0.012 if touch.paddling else 0.17
+	_wide(_toast, top, 80)
+	_wide(_sub, top, 40, 82)
 	_toast.modulate.a = 0.0
 	_sub.modulate.a = 0.0
 
@@ -103,9 +108,20 @@ func show_panel(title: String, body: String, button: String, action: Callable) -
 	_panel_body.text = body
 	_panel_main.text = button
 	_gear_row.hide()
+	_paddle_row.hide()
 	_panel_action = action
 	touch.active = false
 	_panel_main.grab_focus()
+
+
+func choose_whitewater() -> void:
+	show_panel("WHITEWATER", "Race 720 m through 17 gates. Dodge the rocks for a faster finish.", "BACK", _close_prompt)
+	_panel_options.hide()
+	_panel_styles.hide()
+	_paddle_row.show()
+	for key in Rapids.LABELS:
+		_best[key].visible = not _best[key].text.is_empty()
+	_paddle_row.get_child(0).grab_focus()
 
 
 func choose_gear(mode: String) -> void:
@@ -212,9 +228,7 @@ func _build_play() -> void:
 	_combo = _label(_play, "", 44, SUN)
 	_combo.position = Vector2(34, 112)
 	_toast = _label(_play, "", 60, Color.WHITE)
-	_wide(_toast, 0.17, 80)
 	_sub = _label(_play, "", 30, SUN)
-	_wide(_sub, 0.17, 40, 82)
 	_hint = _label(_play, "", 24, Color.WHITE)
 	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_hint.offset_left = 0
@@ -257,12 +271,13 @@ func _build_menu() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 20)
 	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	row.offset_top = -355
+	row.offset_top = -337
 	row.offset_bottom = -103
 	_menu.add_child(row)
 	_card(row, "new", "NEW GAME", "Play for a high score", SUN, MenuArt.NEW_GAME)
+	_card(row, "whitewater", "WHITEWATER", "Raft or kayak", CORAL, MenuArt.whitewater(0))
 	_card(row, "free", "FREE RIDE", "Ride without a timer", Color("45e7bc"), MenuArt.artwork(2))
-	_card(row, "practice", "PRACTICE", "Try all 5 rides", Color("bf9bff"), MenuArt.artwork(3))
+	_card(row, "practice", "PRACTICE", "Try all 5 tow rides", Color("bf9bff"), MenuArt.artwork(3))
 	var styles := _water_picker()
 	styles.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	styles.offset_top = -84
@@ -282,6 +297,7 @@ func _show_controls() -> void:
 	if touch.used:
 		keys = "Drag on the left to carve, spin or flip.\nHold Jump, then release to launch.\nHold Grab in the air.\nTubing    Release Bounce to hop, hold Brace to turn tighter.\nTap pause to change the water style."
 	keys += "\nSlalom    Steer only. Cut hard to throw spray."
+	keys += "\nWhitewater    Steer, hold Paddle to speed up or Brace to steady." if touch.used else "\nWhitewater    Steer with A/D, hold Space to paddle or Shift to brace."
 	show_panel("CONTROLS", keys, "BACK", _close_prompt)
 	_panel_options.hide()
 	_panel_styles.hide()
@@ -324,11 +340,11 @@ func _water_picker() -> HBoxContainer:
 
 
 func _card(row: Control, mode: String, title: String, description: String, accent: Color, art: Texture2D) -> void:
-	const WIDTH := 326
+	const WIDTH := 288
 	var button := Button.new()
 	button.name = mode
 	button.accessibility_name = title + ". " + description
-	button.custom_minimum_size = Vector2(WIDTH, 252)
+	button.custom_minimum_size = Vector2(WIDTH, 234)
 	button.pressed.connect(play_pressed.emit.bind(mode))
 	row.add_child(button)
 	MenuArt.banner(button, art, accent, WIDTH)
@@ -336,10 +352,12 @@ func _card(row: Control, mode: String, title: String, description: String, accen
 	var heading := _label(button, title, 28, Color.WHITE)
 	heading.add_theme_font_override("font", _display)
 	heading.add_theme_constant_override("outline_size", 0)
-	heading.position = Vector2(17, 170)
-	var detail := _label(button, description, 19, MenuArt.CLOUD)
+	heading.position = Vector2(17, 151)
+	var detail := _label(button, description, 18, MenuArt.CLOUD)
 	detail.add_theme_constant_override("outline_size", 0)
-	detail.position = Vector2(19, 208)
+	detail.position = Vector2(19, 189)
+	if mode in Rapids.LABELS:
+		_score_badge(button, mode)
 
 
 func _score_badge(button: Button, key: String) -> void:
@@ -386,6 +404,12 @@ func _build_panel() -> void:
 		l.add_theme_constant_override("outline_size", 0)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_build_gear(box)
+	_paddle_row = HBoxContainer.new()
+	_paddle_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_paddle_row.add_theme_constant_override("separation", 22)
+	box.add_child(_paddle_row)
+	_card(_paddle_row, "raft", "RAFTING", "Four crew · steady", CORAL, MenuArt.whitewater(1))
+	_card(_paddle_row, "kayak", "KAYAKING", "Solo · quick turns", SUN, MenuArt.whitewater(2))
 	_panel_main = MenuArt.button("", -1, 29, true)
 	_panel_main.pressed.connect(func() -> void: _panel_action.call())
 	_panel_main.custom_minimum_size.y = 80

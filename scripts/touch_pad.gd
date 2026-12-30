@@ -19,6 +19,7 @@ var used := false
 var flying := false
 var tubing := false
 var slalom := false
+var paddling := false
 var font: Font
 
 var _stick_id := -1
@@ -113,11 +114,13 @@ func _draw() -> void:
 	draw_circle(base, STICK_RADIUS, Color(1, 1, 1, lit * 0.6))
 	draw_arc(base, STICK_RADIUS, 0, TAU, 48, Color(0.09, 0.19, 0.31, 0.6), 5.0, true)
 	draw_circle(base + stick.limit_length(1.0) * STICK_RADIUS * 0.62, 42, Color(1, 1, 1, lit + 0.35))
-	_word(base + Vector2(0, -STICK_RADIUS - 14), "FLIP / SPIN" if flying and not slalom else "CARVE", 20)
+	var action := "FLIP / SPIN" if flying and not slalom else "CARVE"
+	_word(base + Vector2(0, -STICK_RADIUS - 14), "STEER" if paddling else action, 20)
 	if slalom:
 		return
-	_round(_jump_at(), 84, Color("ff5a5f"), "BOUNCE" if tubing else "JUMP", jump)
-	_round(_grab_at(), 62, Color("2f7fd6"), "BRACE" if tubing else "GRAB", grab)
+	var jump_label := "BOUNCE" if tubing else "JUMP"
+	_round(_jump_at(), 84, Color("ff5a5f"), "PADDLE" if paddling else jump_label, jump)
+	_round(_grab_at(), 62, Color("2f7fd6"), "BRACE" if tubing or paddling else "GRAB", grab)
 
 
 func _round(at: Vector2, radius: float, color: Color, text: String, down: bool) -> void:

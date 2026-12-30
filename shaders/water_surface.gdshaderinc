@@ -9,6 +9,7 @@ uniform vec4 styles = vec4(1.0, 0.0, 0.0, 0.0);
 uniform sampler2D banks : filter_linear, repeat_enable;
 uniform float bank_period;
 uniform vec4 bank_frame;
+uniform bool rapids = false;
 #ifdef REFRACTION
 uniform sampler2D scene_color : hint_screen_texture, filter_linear, repeat_disable;
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
@@ -55,60 +56,87 @@ float chop(vec2 p) {
 		+ 0.02 * sin(TAU_200 * (31.0 * p.x + 40.0 * p.y) + clock * 3.0);
 }
 
+// Keep in sync with Rapids.height. Each frequency wraps after 200 metres.
+float rapid_height(vec2 w) {
+	float a = w.y * TAU_200;
+	float surge = 0.5 + 0.5 * sin(3.0 * a + 0.45 * sin(w.x * 0.34));
+	return (0.14 + 0.22 * surge) * sin(35.0 * a + 1.2 * sin(w.x * 0.8 + 4.0 * a))
+		+ 0.107 * sin(63.0 * a - w.x * 1.72) + 0.064 * sin(92.0 * a + w.x * 2.5);
+}
+
 void vertex() {
 	vec3 p = VERTEX;
-	// Map world position to solver cell indices. The solver covers x in
-	// [-19.75, 19.75] and z in [-5.5, 35.1] at DX = 0.5.
-	float x = (p.x + 19.75) * 2.0;
-	int i = int(floor(x));
-	int j = int(round((p.z + 5.5) * 2.0));
-	bool inside = abs(p.x) < 20.0 && p.z > -5.6 && p.z < 30.1;
-	float h = 0.0;
-	vec2 grad = vec2(0.0);
-	v_foam = 0.0;
-	if (inside) {
-		// Bilinear gradient of the height field; foam read from the second layer.
-		float left = cell(i - 1, j, 0);
-		h = cell(i, j, 0);
-		float right = cell(i + 1, j, 0);
-		grad = vec2(right - left, cell(i, j + 1, 0) - cell(i, j - 1, 0));
-		v_foam = cell(i, j, 1);
-		if (fract(x) > 0.25) {
-			// Cubic midpoint across the wake, bounded near the hull.
-			// Gives the wake its curling lip between the grid rows.
-			float far_right = cell(i + 2, j, 0);
-			grad.x = (right - h) * 2.0;
-			grad.y = 0.5 * (grad.y + cell(i + 1, j + 1, 0) - cell(i + 1, j - 1, 0));
-			float bend = clamp((h + right - left - far_right) / 16.0, -0.045, 0.045);
-			h = 0.5 * (h + right) + bend;
-			v_foam = 0.5 * (v_foam + cell(i + 1, j, 1));
+	if (rapids) {
+		// Move the dense part of the wake mesh upstream into the race line.
+		p.z -= 22.0;
+		p.z -= max(0.0, -p.z - 9.0) * 1.65;
+		vec2 w = vec2(p.x, p.z - travel);
+		float weight = 1.0 - smoothstep(28.0, 70.0, length(p.xz));
+		p.y = rapid_height(w) * weight;
+		vec2 dx = vec2(0.21, 0.0);
+		vec2 slope = vec2(rapid_height(w + dx) - rapid_height(w - dx),
+			rapid_height(w + dx.yx) - rapid_height(w - dx.yx)) * weight / 0.42;
+		v_pos = p;
+		v_h = p.y;
+		v_wave = p.y * 3.0;
+		v_normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+		v_foam = smoothstep(0.08, 0.46, p.y + 0.38 * abs(slope.y));
+		VERTEX = p;
+		NORMAL = v_normal;
+	} else {
+		// Map world position to solver cell indices. The solver covers x in
+		// [-19.75, 19.75] and z in [-5.5, 35.1] at DX = 0.5.
+		float x = (p.x + 19.75) * 2.0;
+		int i = int(floor(x));
+		int j = int(round((p.z + 5.5) * 2.0));
+		bool inside = abs(p.x) < 20.0 && p.z > -5.6 && p.z < 30.1;
+		float h = 0.0;
+		vec2 grad = vec2(0.0);
+		v_foam = 0.0;
+		if (inside) {
+			// Bilinear gradient of the height field; foam read from the second layer.
+			float left = cell(i - 1, j, 0);
+			h = cell(i, j, 0);
+			float right = cell(i + 1, j, 0);
+			grad = vec2(right - left, cell(i, j + 1, 0) - cell(i, j - 1, 0));
+			v_foam = cell(i, j, 1);
+			if (fract(x) > 0.25) {
+				// Cubic midpoint across the wake, bounded near the hull.
+				// Gives the wake its curling lip between the grid rows.
+				float far_right = cell(i + 2, j, 0);
+				grad.x = (right - h) * 2.0;
+				grad.y = 0.5 * (grad.y + cell(i + 1, j + 1, 0) - cell(i + 1, j - 1, 0));
+				float bend = clamp((h + right - left - far_right) / 16.0, -0.045, 0.045);
+				h = 0.5 * (h + right) + bend;
+				v_foam = 0.5 * (v_foam + cell(i + 1, j, 1));
+			}
 		}
+		vec2 w = vec2(p.x, p.z - travel);
+		v_wave = h / crest_scale;
+		// Break the ruler-straight silhouette with short travelling ripples.
+		float lip = smoothstep(0.51, 1.0, v_wave) * smoothstep(3.0, 9.0, p.z);
+		h += lip * (0.036 * sin(TAU_200 * (94.0 * w.y + 39.0 * w.x) + clock * 4.0)
+			+ 0.019 * sin(TAU_200 * (137.0 * w.y - 53.0 * w.x) - clock * 2.7));
+		float near = 1.0 - smoothstep(40.0, 90.0, length(p.xz));
+		// Beyond the solver the mesh spacing grows too large to resolve chop.
+		near = mix(1.0 - smoothstep(19.0, 37.0, length(p.xz)), near, styles.x);
+		float c0 = chop(w) * near;
+		// Wind chop gradient added to the surface normal.
+		grad += vec2(chop(w + vec2(0.5, 0.0)) - chop(w - vec2(0.5, 0.0)), chop(w + vec2(0.0, 0.5)) - chop(w - vec2(0.0, 0.5))) * near;
+		h += c0;
+		// Keep the churned hump behind the transom from hiding the boat
+		h *= mix(1.0, mix(0.10, 1.0, smoothstep(4.0, 9.5, p.z)), 1.0 - smoothstep(1.0, 2.8, abs(p.x)));
+		// The planing hull keeps water out of the cockpit
+		float hull = smoothstep(1.25, 0.95, abs(p.x)) * smoothstep(-3.9, -3.0, p.z) * smoothstep(2.6, 2.2, p.z);
+		h = mix(h, min(h, -0.05), hull);
+		p.y = h;
+		v_h = h;
+		vec3 n = normalize(vec3(-grad.x, 1.0, -grad.y));
+		v_normal = n;
+		v_pos = p;
+		VERTEX = p;
+		NORMAL = n;
 	}
-	vec2 w = vec2(p.x, p.z - travel);
-	v_wave = h / crest_scale;
-	// Break the ruler-straight silhouette with short travelling ripples.
-	float lip = smoothstep(0.51, 1.0, v_wave) * smoothstep(3.0, 9.0, p.z);
-	h += lip * (0.036 * sin(TAU_200 * (94.0 * w.y + 39.0 * w.x) + clock * 4.0)
-		+ 0.019 * sin(TAU_200 * (137.0 * w.y - 53.0 * w.x) - clock * 2.7));
-	float near = 1.0 - smoothstep(40.0, 90.0, length(p.xz));
-	// Beyond the solver the mesh spacing grows too large to resolve chop.
-	near = mix(1.0 - smoothstep(19.0, 37.0, length(p.xz)), near, styles.x);
-	float c0 = chop(w) * near;
-	// Wind chop gradient added to the surface normal.
-	grad += vec2(chop(w + vec2(0.5, 0.0)) - chop(w - vec2(0.5, 0.0)), chop(w + vec2(0.0, 0.5)) - chop(w - vec2(0.0, 0.5))) * near;
-	h += c0;
-	// Keep the churned hump behind the transom from hiding the boat
-	h *= mix(1.0, mix(0.10, 1.0, smoothstep(4.0, 9.5, p.z)), 1.0 - smoothstep(1.0, 2.8, abs(p.x)));
-	// The planing hull keeps water out of the cockpit
-	float hull = smoothstep(1.25, 0.95, abs(p.x)) * smoothstep(-3.9, -3.0, p.z) * smoothstep(2.6, 2.2, p.z);
-	h = mix(h, min(h, -0.05), hull);
-	p.y = h;
-	v_h = h;
-	vec3 n = normalize(vec3(-grad.x, 1.0, -grad.y));
-	v_normal = n;
-	v_pos = p;
-	VERTEX = p;
-	NORMAL = n;
 }
 
 // Narrow curling lips, a turbulent propeller track and older foam torn into
@@ -124,6 +152,16 @@ vec3 whitewater(vec2 w) {
 	float threads = texture(turbulence, flow * vec2(0.85, 0.19) - vec2(t, 3.0*t)).r;
 	float grain = texture(turbulence, w * 1.36 + swirl * 0.09 + vec2(t, -4.0*t)).r;
 	float churn = (wash - 0.5) * 0.95 + (threads - 0.5) * 0.61;
+	if (rapids) {
+		float behind = v_pos.z - rider_shadow.y;
+		float gap = abs(v_pos.x - rider_shadow.x) - rider_shadow.z * 0.68 - 0.19 * behind;
+		float trail = (1.0 - smoothstep(0.0, 0.62, abs(gap + churn * 0.7)))
+			* smoothstep(-0.9, 0.3, behind) * (1.0 - smoothstep(1.0, 6.5, behind));
+		float river = smoothstep(22.0, 65.0, -v_pos.z) * (1.0 - smoothstep(80.0, 150.0, -v_pos.z));
+		float air = clamp(v_foam * 0.84 + 0.95 * trail + churn * (0.68 + river) + 0.14 * river, 0.0, 1.0);
+		float froth = smoothstep(0.21, 0.76, air + 0.75 * (grain - 0.5));
+		return vec3(air, froth, v_foam);
+	}
 	float ridge = smoothstep(0.58, 1.02, v_wave + churn * 0.56)
 		* smoothstep(0.45, 1.45, side) * smoothstep(3.0, 9.0, aft);
 	float width = 0.88 + 0.038 * aft;

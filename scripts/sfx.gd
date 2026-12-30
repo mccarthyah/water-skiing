@@ -35,7 +35,7 @@ func start_loops() -> void:
 ## Update the looping engine and wash sounds from the ride's rpm and spray.
 func loops(rpm: float, spray: float) -> void:
 	_engine.pitch_scale = clampf(rpm, 0.4, 2.0)
-	_engine.volume_db = -60.0 if muted else -19.0
+	_engine.volume_db = -60.0 if muted or rpm <= 0.0 else -19.0
 	_wash.volume_db = -60.0 if muted else lerpf(-26.0, -9.0, clampf(spray, 0.0, 1.0))
 	_wash.pitch_scale = 0.85 + spray * 0.4
 

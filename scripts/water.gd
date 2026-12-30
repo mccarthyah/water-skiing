@@ -100,6 +100,11 @@ func set_sun(dir: Vector3, color: Color) -> void:
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
 
+func set_rapids(active: bool) -> void:
+	_mat.set_shader_parameter("rapids", active)
+	spray.visible = not active
+
+
 func set_style(weights: Vector4, camera: Camera3D) -> void:
 	_mat.set_shader_parameter("styles", weights)
 	spray.set_style(weights)

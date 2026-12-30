@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_new_game(game)
 	_test_water_styles(game)
 	_test_river(game.scenery)
+	_test_whitewater(game)
 	_test_equipment(game)
 	seed(7) # after Game._ready, which randomizes
 	_test_wakeboard(game)
@@ -155,6 +156,64 @@ func _test_river(shore: Scenery) -> void:
 		"course returns to the same position after a full loop")
 	check(shore.course_transform(7.4, 16).origin == Vector3(7.4, 0, 16),
 		"ramp lines up with its collision lane at the rider")
+
+
+func _test_whitewater(game: Game) -> void:
+	print("Whitewater")
+	var hud := game.hud
+	var first_turn := 0.0
+	for i in 2:
+		var mode: String = ["raft", "kayak"][i]
+		game.best[mode] = 0
+		hud._menu.find_child("whitewater", true, false).pressed.emit()
+		check(hud._paddle_row.is_visible_in_tree() and not hud._gear_row.visible, "whitewater picker")
+		hud._paddle_row.get_child(i).pressed.emit()
+		var race := game.rapids
+		check(game.mode == mode and not game.boat.visible and not game.rider.visible
+			and not game._rope.visible and hud.touch.paddling, mode + " starts without a tow")
+		hud.touch.stick.x = 1
+		hud.touch.jump = true
+		for tick in 45:
+			game._physics_process(DT)
+		if i == 0:
+			first_turn = race.craft.position.x
+		else:
+			check(race.craft.position.x > first_turn and first_turn > 1, "kayak turns faster than raft")
+		var speed := race.speed
+		hud.touch.stick.x = 0
+		hud.touch.jump = false
+		hud.touch.grab = true
+		for tick in 35:
+			game._physics_process(DT)
+		check(speed > race.speed + 1, "brace checks paddle speed")
+		game._pause()
+		var pos := race.craft.position
+		var before := race.elapsed
+		game._physics_process(DT)
+		check(before == race.elapsed and pos == race.craft.position, "pause freezes the race")
+		game._resume()
+		race.distance = 37.0
+		race.craft.position.x = -6.2
+		game._physics_process(DT)
+		check(race.hits == 1 and race.speed < 4, "boulder slows the " + mode)
+		game._play(mode)
+		game.bot_override = true
+		race = game.rapids
+		var finite := true
+		for tick in 60 * 125:
+			game._physics_process(DT)
+			finite = finite and race.craft.transform.is_finite()
+			if game.phase == Game.Phase.OVER:
+				break
+		print("        ", mode, " ", race.elapsed, " s, gates ", race.passed, ", hits ", race.hits)
+		check(finite and game.phase == Game.Phase.OVER and race.passed >= 14, mode + " can finish and clear gates")
+		check(game.score > 1500 and game.best[mode] == game.score, mode + " high score")
+		hud._panel_main.pressed.emit()
+		check(game.mode == mode and game.distance == 0 and game.rapids.passed == 0, "race restarts")
+		game.bot_override = false
+		game._to_menu()
+		check(not game.rapids and game.boat.visible and game.rider.visible and game._rope.visible
+			and game.water.spray.visible and not hud.touch.paddling, "tow ride restored")
 
 
 func _test_equipment(game: Game) -> void:

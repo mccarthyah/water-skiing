@@ -12,7 +12,7 @@ const STEP := CHUNK / SECTIONS
 var banks: ImageTexture
 var turn_acceleration := 0.0
 var _route := Curve2D.new()
-var _distance := 60.0
+var _distance := 0.0
 var _boat: Vector2
 var _chunks: Array[Node3D] = []
 var _clouds: Array[Node3D] = []
@@ -47,6 +47,11 @@ func _ready() -> void:
 			_cabin(c, -1.0 if i % 2 == 0 else 1.0, i)
 	_far_hills()
 	_make_clouds()
+	reset_route()
+
+
+func reset_route() -> void:
+	_distance = 60.0
 	advance(0.0, 0.0)
 
 

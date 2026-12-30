@@ -1,5 +1,16 @@
 # Menu art
 
+## [Whitewater illustrations](../assets/menu/whitewater.png)
+
+Built-in image generation produced this three-row sheet with the following prompt.
+
+```text
+Portrait 2:3 sprite atlas for an original arcade river sports game. Exactly THREE full-bleed 2:1 panoramic illustrations stacked vertically in three equal-height rows, edge to edge. No borders, gutters, type, letters, words, logos or interface. Each row is a stand-alone menu banner. Bold vintage action sports poster art, thick navy ink outlines, dramatic angular cel shading, saturated colours, stylish graphic white splashes, energetic foreshortening, crisp large silhouettes readable at small size. Mountain river gorge with evergreen trees, boulders, whitewater rapids, turquoise and deep cobalt water. Keep subjects centered, comfortably within each row. All paddlers are adults in helmets and life vests.
+TOP THIRD ONLY: Dramatic vivid coral and orange sunrise behind a thundering whitewater cascade through dark boulders in the center, TWO big yellow paddle blades on black shafts crossing in an X in front of the rushing water, graphic white spray, no people or boats.
+MIDDLE THIRD ONLY: blue sky, golden sun, a bright red inflatable whitewater raft with four adult paddlers wearing gold helmets paddling hard down a wave toward us, single blade paddles, three quarter front view, spray.
+BOTTOM THIRD ONLY: lime and mint sky, yellow sun, a single adult in a blue helmet and orange vest in a short bright yellow whitewater kayak carving toward us across a huge surge of rapids with a black double ended paddle with orange blades, dynamic close-up. No other boats.
+```
+
 The home screen uses the [New Game trophy](../assets/menu/new_game.png)
 and the lower two mode illustrations. The [app icon](../icon.svg) uses
 vector paths for a slalom skier, sun and spray. Godot exports the browser

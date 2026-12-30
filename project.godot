@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="Tidal Boom"
-config/description="Wakeboard, water ski, kneeboard and tube on a simulated lake."
+config/description="Race whitewater rapids by raft or kayak, or wakeboard, water ski, kneeboard and tube on a winding river."
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/bg_color=Color(0.33, 0.78, 0.93, 1)
