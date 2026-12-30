@@ -11,6 +11,8 @@ signal wiped_out(reason: String)
 enum State { RIDING, FLYING, FALLEN }
 enum Gear { BOARD, SKIS, SLALOM, KNEE, TUBE }
 const LABELS := ["WAKEBOARD", "WATER SKIS", "SLALOM SKI", "KNEEBOARD", "TUBING"]
+# Preserve the original board and paired-ski save keys.
+const RECORD_KEYS := ["wake", "slalom", "single", "knee", "tube"]
 
 ## Per-gear tuning tables, indexed by Gear. SPEED/ROPE set the tow setup;
 ## MAX_YAW is how far the board can edge before it loses grip; RESPONSE is
@@ -38,6 +40,7 @@ const LAND_TOLERANCE := deg_to_rad(58.0) ## max rotation error still a clean lan
 var game: Node ## provides surface(x, z), ramp_at(x, z), water_speed
 var model: RiderModel
 var gear := Gear.BOARD
+var slalom := false
 var skis: bool:
 	get: return gear == Gear.SKIS or gear == Gear.SLALOM
 
@@ -85,8 +88,9 @@ func _ready() -> void:
 	add_child(model)
 
 
-func setup(equipment: Gear) -> void:
+func setup(equipment: Gear, buoy_course := false) -> void:
 	gear = equipment
+	slalom = buoy_course or gear == Gear.SLALOM
 	rope_length = ROPE[gear]
 	anchor = Vector3(0, 2.35 if gear == Gear.BOARD else 1.25, 0.1)
 	model.build(gear)
@@ -115,6 +119,11 @@ func respawn() -> void:
 
 
 func step(dt: float) -> void:
+	# Applies to game input and the autopilot. Natural wake hops still steer.
+	if slalom:
+		pitch_in = 0.0
+		crouch_in = false
+		grab_in = false
 	# Two half-steps keep the spring-damper integration stable at 60 Hz.
 	get_up = minf(get_up + dt / 0.9, 1.0)
 	for s in 2:
@@ -190,6 +199,9 @@ func _ride(dt: float, ground: float, climb: float, depth: float, flow: Vector3, 
 
 	# --- Planing lift along the local surface normal, so wake faces kick
 	var lift := 0.0
+	# An unloaded ski skimming over a trough should stop throwing water.
+	if slalom:
+		spray = 0.0
 	if depth > 0.0:
 		# Hull spring pushes up with how far the rider is sunk; the damper
 		# opposes vertical velocity relative to the surface climb.
@@ -236,8 +248,7 @@ func _ride(dt: float, ground: float, climb: float, depth: float, flow: Vector3, 
 
 
 func _take_off(can_trick: bool) -> void:
-	# Only ramps and loaded pops allow tricks; a tube can never trick.
-	tricking = can_trick and gear != Gear.TUBE
+	tricking = can_trick and not slalom and gear != Gear.TUBE
 	state = State.FLYING
 	air_time = 0.0
 	peak = 0.0

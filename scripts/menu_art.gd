@@ -8,6 +8,7 @@ const ICONS := preload("res://assets/menu/icons.svg")
 const TITLES := preload("res://assets/menu/titles.png")
 const MODES := preload("res://assets/menu/modes.png")
 const GEAR := preload("res://assets/menu/gear.png")
+const NEW_GAME := preload("res://assets/menu/new_game.png")
 const NAVY := Color("091d39")
 const SLATE := Color("173759")
 const CLOUD := Color("cbe7fc")
@@ -154,7 +155,7 @@ static func banner(parent: Button, art: Texture2D, accent: Color, width: float, 
 	if compact:
 		return
 	var disc := Panel.new()
-	disc.position = Vector2(width - 58, 166)
+	disc.position = Vector2(width - 62, mask.size.y + 28)
 	disc.size = Vector2(42, 42)
 	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	disc.add_theme_stylebox_override("panel", box(accent, 21))

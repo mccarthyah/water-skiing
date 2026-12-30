@@ -31,6 +31,7 @@ func _initialize() -> void:
 	game.set_process(false)
 	game.sfx.muted = true
 	_test_menu(game)
+	_test_new_game(game)
 	_test_water_styles(game)
 	_test_equipment(game)
 	seed(7) # after Game._ready, which randomizes
@@ -50,19 +51,21 @@ func _test_menu(game: Game) -> void:
 	print("Menu")
 	var hud := game.hud
 	hud.show_menu({"wake": 1200, "slalom": 0, "free": 0})
-	check(hud._title.is_visible_in_tree() and hud._best.wake.text == "BEST  1200"
-		and not hud._best.slalom.visible, "home shows earned bests only")
+	check(hud._title.is_visible_in_tree() and not hud._menu.find_child("wake", true, false)
+		and not hud._menu.find_child("slalom", true, false), "home has no individual sport buttons")
 	hud._show_controls()
 	check(not hud._menu.visible and not hud._panel_styles.visible, "controls hide menu buttons")
 	hud._panel_main.pressed.emit()
 	check(hud._menu.visible and not hud._panel.visible, "back returns to menu")
-	for mode in ["free", "slalom", "practice"]:
+	for mode in ["new", "free", "practice"]:
 		var card: Button = hud._menu.find_child(mode, true, false)
 		card.pressed.emit()
 		var options := 0
 		for button: Button in hud._gear_row.get_children():
 			options += int(button.is_visible_in_tree())
-		check(options == (2 if mode == "slalom" else 5), "gear choices for " + mode)
+		check(options == 5, "gear choices for " + mode)
+		check(hud._best.wake.is_visible_in_tree() == (mode == "new")
+			and not hud._best.slalom.visible, "records displayed only in New Game")
 		if mode != "practice":
 			hud._panel_main.pressed.emit()
 	hud._gear_row.get_child(Rider.Gear.SKIS).pressed.emit()
@@ -70,6 +73,54 @@ func _test_menu(game: Game) -> void:
 	game._pause()
 	check(hud._panel_styles.is_visible_in_tree() and not hud._gear_row.visible,
 		"pause restores single action and water options")
+	game._to_menu()
+
+
+func _test_new_game(game: Game) -> void:
+	var r := game.rider
+	for gear in Rider.LABELS.size():
+		game.hud.choose_gear("new")
+		game.hud._gear_row.get_child(gear).pressed.emit()
+		var ski := gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]
+		check(game.phase == Game.Phase.PLAYING and r.gear == gear
+			and game.mode == ("slalom" if ski else "wake"), "scored " + Rider.LABELS[gear])
+		if ski:
+			r._take_off(true)
+			r.grab_in = true
+			r.pitch_in = 1.0
+			r.crouch_in = true
+			r.step(DT)
+			game._on_landed({"air": 1.0, "spin": 360, "flips": 1, "grab": 0.7,
+				"peak": 2.0, "clean": true, "crossed": true, "ramp": true})
+			check(not r.tricking and not r.grab_in and not r.crouch_in and game.hud.touch.slalom
+				and game.score == 0 and game.combo == 1, "slalom ignores tricks and landing bonuses")
+			game._on_buoy(true)
+			check(game.score == 100, "buoys still score")
+		else:
+			game._physics_process(DT)
+			check(game.time_left < Game.WAKE_TIME and not game.hud.touch.slalom, "timer and actions active")
+		game._to_menu()
+	game._start_ride("free", Rider.Gear.SLALOM)
+	r._take_off(true)
+	check(not r.tricking, "single ski stays carve-only outside the course")
+	r.respawn()
+	var sheet := game.water.spray
+	r.edge = 1.0
+	r.heading = 0.95
+	r.spray = 1.0
+	for i in 16:
+		sheet.step(DT, r, 13.0, true)
+	sheet.draw_sheet()
+	check(sheet.cut > 0.9 and sheet.launch.y > 12.0 and sheet.launch.x < 0.0
+		and sheet._mist.visible_instance_count > 0, "hard right cut throws high mist left")
+	r.heading = -0.95
+	r.edge = -1.0
+	sheet.step(DT, r, 13.0, true)
+	check(sheet.launch.x > 0.0, "spray switches sides")
+	for i in 40:
+		sheet.step(DT, r, 13.0, false)
+	sheet.draw_sheet()
+	check(sheet.cut < 0.01 and sheet._mist.visible_instance_count == 0, "plume dissipates on release")
 	game._to_menu()
 
 

@@ -18,6 +18,7 @@ var grab := false
 var used := false
 var flying := false
 var tubing := false
+var slalom := false
 var font: Font
 
 var _stick_id := -1
@@ -71,7 +72,7 @@ func _input(event: InputEvent) -> void:
 					_stick_id = event.index
 					_origin = at.clamp(Vector2(STICK_RADIUS, STICK_RADIUS), size - Vector2(STICK_RADIUS, STICK_RADIUS * 0.6))
 					_set_stick(at)
-			elif at.y > size.y * 0.3:
+			elif not slalom and at.y > size.y * 0.3:
 				# Right half, lower third: JUMP or GRAB, whichever is nearer.
 				_fingers[event.index] = "grab" if at.distance_to(_grab_at()) < at.distance_to(_jump_at()) else "jump"
 		else:
@@ -112,7 +113,9 @@ func _draw() -> void:
 	draw_circle(base, STICK_RADIUS, Color(1, 1, 1, lit * 0.6))
 	draw_arc(base, STICK_RADIUS, 0, TAU, 48, Color(0.09, 0.19, 0.31, 0.6), 5.0, true)
 	draw_circle(base + stick.limit_length(1.0) * STICK_RADIUS * 0.62, 42, Color(1, 1, 1, lit + 0.35))
-	_word(base + Vector2(0, -STICK_RADIUS - 14), "FLIP / SPIN" if flying else "CARVE", 20)
+	_word(base + Vector2(0, -STICK_RADIUS - 14), "FLIP / SPIN" if flying and not slalom else "CARVE", 20)
+	if slalom:
+		return
 	_round(_jump_at(), 84, Color("ff5a5f"), "BOUNCE" if tubing else "JUMP", jump)
 	_round(_grab_at(), 62, Color("2f7fd6"), "BRACE" if tubing else "GRAB", grab)
 

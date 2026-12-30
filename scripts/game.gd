@@ -43,7 +43,7 @@ var time_left := WAKE_TIME
 var lives := 3
 var buoys := 0
 var level := 0
-var best := {"wake": 0, "slalom": 0, "free": 0, "practice": 0}
+var best := {"wake": 0, "slalom": 0, "single": 0, "knee": 0, "tube": 0, "free": 0, "practice": 0}
 var headless_test := false ## set by tests: no auto-pause or resolution changes
 var bot_override := false ## let the autopilot ride a scored run
 
@@ -113,7 +113,7 @@ func _debug_start() -> void:
 		return
 	var arg := func(key: String) -> String:
 		return str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('%s')||''" % key))
-	if not best.has(arg.call("mode")):
+	if arg.call("mode") not in ["new", "wake", "slalom", "free", "practice"]:
 		return
 	var gears := {"ski": Rider.Gear.SKIS, "slalom": Rider.Gear.SLALOM, "knee": Rider.Gear.KNEE, "tube": Rider.Gear.TUBE}
 	_play(arg.call("mode"), gears.get(arg.call("gear"), Rider.Gear.BOARD))
@@ -280,9 +280,7 @@ func _blend_water(weights: Vector4) -> void:
 	_wake_light.light_energy = night * 1.5
 	# Finer, faster droplets at the rider's rail in the close chase view.
 	var rail := _spray[0]
-	var count := 148 if detailed else 80
-	if rail.amount != count:
-		rail.amount = count
+	_configure_spray()
 	for p: CPUParticles3D in _spray + _burst:
 		var drop := p.mesh as SphereMesh
 		drop.radius = weights.dot(Vector4(0.066, 0.041, 0.021, 0.025))
@@ -290,6 +288,16 @@ func _blend_water(weights: Vector4) -> void:
 			drop.radius *= 1.0 - 0.61 * realistic
 		drop.height = drop.radius * (2.0 + (3.0 if p == rail else 1.4) * realistic)
 		p.color = Color.WHITE.lerp(Color("41faff"), night)
+
+
+func _configure_spray() -> void:
+	var rail := _spray[0]
+	var count := 148 if _style_weights.z >= 0.5 else 80
+	if rider.slalom:
+		count *= 2
+	if rail.amount != count:
+		rail.amount = count
+	rail.lifetime = 0.58 if rider.slalom else 0.34
 
 
 func _particles(count: int, life: float, one_shot: bool) -> CPUParticles3D:
@@ -363,12 +371,12 @@ func splash(at: Vector3, strength: float) -> void:
 
 # --- Flow ---------------------------------------------------------------------
 
-## Reset the run for a mode and gear, then rebuild the course and tow boat.
-## Wakeboard is always the board; slalom uses the chosen ski unless it's the
-## single slalom ski.
+## Both ski setups race the buoy course. The other scored rides use the clock.
 func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	water.spray.reset()
 	mode = new_mode
+	if mode == "new":
+		mode = "slalom" if gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM] else "wake"
 	score = 0
 	combo = 1
 	combo_left = 0.0
@@ -380,12 +388,14 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	_respawn_in = -1.0
 	_finish_in = -1.0
 	bot = Bot.new()
-	if mode == "wake":
+	if mode == "wake" and gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]:
 		gear = Rider.Gear.BOARD
 	elif mode == "slalom" and gear != Rider.Gear.SLALOM:
 		gear = Rider.Gear.SKIS
-	rider.setup(gear)
+	rider.setup(gear, mode == "slalom")
 	hud.touch.tubing = gear == Rider.Gear.TUBE
+	hud.touch.slalom = rider.slalom
+	_configure_spray()
 	_set_boat(Rider.SPEED[gear])
 	course.start("slalom" if mode == "slalom" else "wake")
 	if mode == "slalom":
@@ -417,6 +427,8 @@ func _play(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	var tip: String = {"wake": "Carve out wide, then jump the wake", "slalom": "Swing around the outside of each buoy", "free": "Collect stars and ride as far as you like", "practice": "Try the ramps at your own pace"}[mode]
 	if rider.gear == Rider.Gear.TUBE:
 		tip = "Brace to turn tighter. Release Bounce to hop." if hud.touch.used else "Hold Shift to brace. Release Space to bounce."
+	elif rider.slalom:
+		tip = "Pass outside each marked buoy. Three lives." if mode == "slalom" else "Carve hard across the wake to throw spray."
 	hud.toast(Rider.LABELS[rider.gear], tip, Hud.SUN)
 
 
@@ -434,11 +446,8 @@ func _resume() -> void:
 
 
 func _on_play_pressed(m: String) -> void:
-	if m == "wake":
-		_play(m)
-	else:
-		sfx.shot("click")
-		hud.choose_gear(m)
+	sfx.shot("click")
+	hud.choose_gear(m)
 
 
 func _to_menu() -> void:
@@ -452,12 +461,13 @@ func _to_menu() -> void:
 func _game_over() -> void:
 	phase = Phase.OVER
 	sfx.quiet()
-	var record: bool = score > best[mode] and mode != "practice"
+	var key: String = Rider.RECORD_KEYS[rider.gear] if mode in ["wake", "slalom"] else mode
+	var record: bool = score > best[key] and mode != "practice"
 	if record:
-		best[mode] = score
+		best[key] = score
 		_save()
 	sfx.shot("big" if record else "good")
-	var body := "Score  %d\nBest  %d" % [score, best[mode]]
+	var body := "%s\nScore  %d\nBest  %d" % [Rider.LABELS[rider.gear], score, best[key]]
 	if mode == "slalom":
 		body = "%d buoys, rope down to %.1f m\n%s" % [buoys, rider.rope_length, body]
 	hud.show_panel("NEW BEST!" if record and score > 0 else "NICE RIDE!", body, "RIDE AGAIN", _play.bind(mode, rider.gear))
@@ -484,7 +494,7 @@ func _bump_combo() -> void:
 
 
 func _on_landed(info: Dictionary) -> void:
-	if phase != Phase.PLAYING:
+	if phase != Phase.PLAYING or rider.slalom:
 		return
 	var points := 0.0
 	var parts: Array[String] = []
@@ -695,8 +705,10 @@ func _process(dt: float) -> void:
 		hud.set_stats(score, info, combo)
 		var tip := ""
 		if distance < 260.0 and not hud.touch.used:
-			tip = "Arrows to carve. Hold Space, release to jump." if mode != "slalom" else "Arrows to carve. Pass outside each buoy with an arrow."
-			if rider.gear == Rider.Gear.TUBE:
+			tip = "Arrows to carve. Hold Space, release to jump."
+			if rider.slalom:
+				tip = "Arrows to carve. Pass outside each marked buoy." if mode == "slalom" else "Use the arrows to carve across the wake."
+			elif rider.gear == Rider.Gear.TUBE:
 				tip = "Arrows to steer. Shift to brace. Hold Space and release to bounce."
 		hud.hint(tip)
 	_tune_resolution(dt)
@@ -744,6 +756,7 @@ func _drive_spray() -> void:
 		if i == 0:
 			# Match the spray sheet's launch direction and speed.
 			var launch := water.spray.launch
+			p.spread = 14.0 + 7.0 * water.spray.cut
 			p.position = water.spray.origin
 			p.direction = launch.normalized()
 			p.initial_velocity_min = launch.length() * 0.75

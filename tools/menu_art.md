@@ -1,5 +1,20 @@
 # Menu art
 
+The home screen uses the [New Game trophy](../assets/menu/new_game.png)
+and the lower two mode illustrations. The [app icon](../icon.svg) uses
+vector paths for a slalom skier, sun and spray. Godot exports the browser
+and Apple touch icons from this SVG.
+
+## New Game illustration
+
+Built-in image generation produced the trophy banner with this prompt.
+
+```text
+Wide 2:1 horizontal full bleed illustration for an arcade water sports game's New Game button. An iconic oversized shining GOLD TROPHY CUP with big curled handles, a single raised five-point star embossed in its center, dark navy plinth, cyan ribbon streamers whipping horizontally out from both handles, thrusting up amid an explosion of stylized bright white lake spray, blue speed lines. The cup is centered, upright and fills most of the height with comfortable margin top and bottom. A colorful mountain lake at golden hour, layers of blue mountain silhouettes and navy evergreen trees far on both sides, tangerine-orange comic sunburst sky with golden yellow sun behind cup, vivid azure lake with graphic white wake arcing up on both sides. A red slalom buoy bobs in the lower left. Bold vintage action sports poster print, saturated color blocking, dramatic cel shading, dark inky navy outlines, clean angular shapes, sparkling glints, highly polished hand drawn arcade key art. Very readable silhouette and few large shapes that work when scaled to a small button. No typography, no words or letters or numbers, no people, no boats, no logo, no frame or button outline.
+```
+
+## Asset layout
+
 Built-in image generation produced the mode and title sheets at 1774 × 887 and the additional gear sheet at 1024 × 1536. Godot imports all three with mipmaps. [MenuArt](../scripts/menu_art.gd) defines the regions, including small insets at the illustration seams. Update these regions if the layout changes. The [SVG controls](../assets/menu/icons.svg) are drawn by hand in 96 × 96 cells ordered by `MenuArt.Glyph`.
 
 ## [Mode illustrations](../assets/menu/modes.png)

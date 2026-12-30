@@ -17,12 +17,20 @@ between styles without restarting the run and saves your choice locally.
 
 | Mode | Goal |
 | --- | --- |
-| Wakeboard | Two minutes of tricks, stars and kickers. Landing tricks builds a multiplier. |
-| Water Ski | Pick two skis or a single slalom ski. Pass outside each buoy. Every full pass shortens the rope and speeds up the boat. Three lives. |
+| New Game | Choose one of five rides and try to beat its high score. |
 | Free Ride | Choose any of the five rides, collect stars and hit ramps with no time limit. |
 | Practice | Try all five rides without a timer or saved records. |
 
+In New Game, wakeboard and kneeboard runs last two minutes. Land tricks,
+launch off kickers and collect stars. Tubing has two minutes to bounce
+through stars and across the wake. Both ski choices use the three-life
+slalom course. Steer outside the marked buoys to score. A full pass
+shortens the rope and speeds up the boat.
+
 The single ski has inline bindings and turns more sharply than the pair.
+The single ski and both buoy course setups use steering alone. Push into
+a hard cut to throw a high fan of spray. The original shared ski record
+stays with Water Skis, and Slalom Ski has its own record.
 The kneeboard sits low and needs a full turn to land a spin forwards.
 The seated tube drifts wider and bounces over wakes. Its tow line connects
 to the inflatable, so the rider holds both side grips throughout the ride.
@@ -153,6 +161,6 @@ Open the folder in Godot 4.8, or from a shell:
 the export uses. Single-threaded matters: GitHub Pages cannot send the headers
 that threaded builds need.
 
-Debug links use `?mode=wake|slalom|free|practice`. Add `&gear=board|ski|slalom|knee|tube`
-for Free Ride and Practice, or `&gear=slalom` for the single ski on the buoy course.
+Debug links use `?mode=new|free|practice` and `&gear=board|ski|slalom|knee|tube`.
+The older `?mode=wake` and `?mode=slalom` links still work.
 Use `&bot=1` for autopilot and `&skip=20` to fast-forward 20 seconds.

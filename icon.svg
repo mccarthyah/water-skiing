@@ -1,1 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#54c7ed"/><circle cx="96" cy="32" r="14" fill="#ffd84a"/><path d="M0 92q20-26 44-10t44-6 40-2v26a28 28 0 0 1-28 28H28A28 28 0 0 1 0 100z" fill="#1590b8"/><path d="M0 92q20-26 44-10t44-6 40-2" fill="none" stroke="#fff" stroke-width="7"/><path d="M34 78l54-22" stroke="#ff5a5f" stroke-width="10" stroke-linecap="round"/><path d="M52 66l6-20 14-8M70 60l-12-14" stroke="#23344d" stroke-width="8" stroke-linecap="round" fill="none"/><circle cx="66" cy="24" r="9" fill="#ff9f43"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ff501b"/><stop offset=".47" stop-color="#ffbf0b"/><stop offset="1" stop-color="#ffed71"/>
+    </linearGradient>
+    <linearGradient id="lake" x2="0" y2="1">
+      <stop stop-color="#00ccea"/><stop offset=".56" stop-color="#0081da"/><stop offset="1" stop-color="#05287c"/>
+    </linearGradient>
+    <linearGradient id="vest" x2=".3" y2="1">
+      <stop stop-color="#ff9420"/><stop offset=".56" stop-color="#ff461f"/><stop offset="1" stop-color="#e61735"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H512V512H0Z"/>
+  <path fill="#ffcd27" d="M255 253L0 46V0H40ZM255 253L142 0H197ZM255 253L259 0H315ZM255 253L420 0H512ZM255 253L512 75V145ZM255 253L0 164V111Z"/>
+  <circle cx="249" cy="230" r="177" fill="#fff56c"/>
+  <path fill="#2761af" d="M0 218L55 262 100 230 197 309 373 275 475 183 512 219V343H0Z"/>
+  <path fill="#092a71" d="M0 235L108 297 149 288 230 327H0Z"/>
+  <path fill="url(#lake)" d="M0 309H512V512H0Z"/>
+  <path fill="#32eff4" d="M0 326L165 324 28 340H0ZM0 385Q98 429 314 408L0 466Z"/>
+  <!-- Fan of spray thrown from the outside rail -->
+  <path fill="#fff" d="M169 393Q354 339 412 181Q411 222 388 257Q419 218 464 133Q461 199 420 256Q464 211 512 187V368Q431 363 315 406Z"/>
+  <path fill="#66eeff" d="M239 387Q392 325 464 224L416 302Q460 254 512 235V363L325 392Z"/>
+  <path fill="#007ddb" d="M282 390Q437 329 512 263V430L353 437Z"/>
+  <path fill="#fff" d="M269 393Q415 339 512 281V307Q444 353 337 391L467 363Q368 416 269 393Z"/>
+  <path fill="#fff" d="M398 180Q392 131 409 129Q429 135 398 180ZM431 165Q426 103 450 97Q474 97 431 165ZM480 174Q486 131 512 122V144Z"/>
+  <circle cx="396" cy="102" r="9" fill="#fff"/>
+  <circle cx="475" cy="78" r="8" fill="#fff"/>
+  <g stroke="#06183d" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Tow line and handle -->
+    <path fill="none" stroke-width="11" d="M-8 161L97 183 158 173 144 222 97 183"/>
+    <path fill="none" stroke-width="17" d="M159 166L141 228"/>
+    <!-- Legs, boots and far arm -->
+    <path fill="#06183d" stroke-width="9" d="M253 237Q281 236 295 263Q307 283 278 311L213 359 212 382 165 378 170 355 188 345 226 301 200 301 146 355 145 376 92 372 98 354 119 346 169 270Q177 258 194 255Z"/>
+    <path fill="#20529c" stroke="none" d="M125 347L179 266 241 253 234 266 189 278ZM200 342L240 294 259 301Z"/>
+    <path fill="none" stroke-width="29" d="M298 166L225 185 173 180"/>
+    <!-- Helmet, visor and collar -->
+    <path fill="#06183d" stroke-width="9" d="M295 166L311 141 295 137 291 119 279 117 287 94Q287 59 328 56Q373 54 375 96Q376 118 353 134L345 170Z"/>
+    <path fill="#2155a0" stroke="none" d="M297 86Q304 58 339 64Q358 67 363 85Q341 69 297 86Z"/>
+    <path fill="#59faff" stroke="none" d="M285 97L348 90 314 112 289 113Z"/>
+    <path fill="#fff" stroke="none" d="M286 97L316 94 296 110 289 110Z"/>
+    <!-- Life jacket -->
+    <path fill="url(#vest)" stroke-width="11" d="M228 245L273 168Q295 136 315 143L350 154Q368 164 351 196L293 279Z"/>
+    <path fill="#ffd749" stroke="none" d="M242 240L277 177Q289 154 314 150L290 188 255 245Z"/>
+    <path fill="none" stroke-width="14" d="M242 225L306 257M260 200L321 229"/>
+    <!-- Near arm -->
+    <path fill="#06183d" stroke-width="9" d="M333 166Q350 185 329 201L252 224Q240 228 223 226L174 216Q151 224 142 206L149 188Q153 180 169 188L183 196 227 194 304 162Q324 154 333 166Z"/>
+    <path fill="#2355a1" stroke="none" d="M179 201L233 198 304 168 281 187 234 209Z"/>
+    <!-- Upturned ski tip -->
+    <path fill="url(#vest)" stroke-width="10" d="M44 328Q67 357 103 362L357 388 331 411 109 398Q50 393 44 328Z"/>
+    <path stroke="none" fill="#ffca16" d="M63 354Q92 375 218 381L167 389 104 383Q78 379 63 354Z"/>
+  </g>
+  <path fill="#fff" d="M0 351Q47 417 176 406Q278 396 380 383Q449 373 512 339V381Q470 412 328 412Q210 412 130 437Q59 456 0 407Z"/>
+  <path fill="#24edff" d="M0 402Q52 449 168 418Q290 390 405 399Q283 401 148 448Q68 474 0 430Z"/>
+  <path fill="#039ce1" d="M80 492Q254 420 365 425Q435 426 512 388V445Q457 458 379 450Q260 441 80 492Z"/>
+  <path fill="#fff" d="M289 405Q381 396 463 319Q453 350 414 377L465 357Q422 398 289 405Z"/>
+  <circle cx="387" cy="350" r="9" fill="#fff"/>
+  <circle cx="410" cy="329" r="6" fill="#fff"/>
+</svg>
