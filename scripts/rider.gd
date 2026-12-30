@@ -314,3 +314,8 @@ func body_basis() -> Basis:
 
 func handle_point() -> Vector3:
 	return model.handle
+
+
+func loose_handle() -> Vector3:
+	var z := minf(rope_length, 14.0 + fallen_for * 4.0)
+	return Vector3(sin(game.clock * 3.0) * 0.5, game.surface(0, z) + 0.12, z)

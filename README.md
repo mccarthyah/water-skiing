@@ -84,6 +84,23 @@ Both riders share the joint solver in `scripts/rider_model.gd`. Ramp panels
 follow the same height curve as the launch physics in `scripts/course.gd`.
 `scripts/model_mesh.gd` combines the details on each rigid part into one mesh.
 
+### Editing the Realistic rider
+
+Godot imports `assets/athlete.glb` directly. The 15-bone skin uses vertex
+colours and three materials. `scripts/athlete.gd` drives the bones from the
+rider's current stance, board positions and tow line. The skis, wakeboard
+and handle remain separate so the same rig works with either gear.
+
+To regenerate the model from source, run the following from the project
+root with Blender 5.3 on your path. It overwrites the GLB and writes an
+editable `build/athlete.blend`. Save manual Blender edits separately before
+regenerating. Keep the bone names, rest pivots and skin weights when
+exporting edits to glTF.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python tools/build_athlete.py
+```
+
 The [Wobble FX water lab](https://github.com/dxu/wobble-fx/tree/main/stylized-water)
 inspired the style transitions, surface patterns and spray.
 

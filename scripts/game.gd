@@ -256,7 +256,10 @@ func _blend_water(weights: Vector4) -> void:
 	var detailed := realistic >= 0.5
 	scenery.set_realistic(detailed, water.turbulence)
 	boat.set_realistic(detailed)
-	rider.model.set_realistic(detailed, rider)
+	if rider.model.realistic != detailed:
+		rider.model.set_realistic(detailed, rider)
+		if phase == Phase.PAUSED:
+			_draw_rope()
 	course.set_realistic(detailed)
 	_environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if detailed else Environment.REFLECTION_SOURCE_DISABLED
 	_sky.set_shader_parameter("alpine", realistic)
@@ -272,10 +275,17 @@ func _blend_water(weights: Vector4) -> void:
 	_environment.ambient_light_energy = lerpf(SKY_AMBIENT, 0.24, night)
 	_wake_light.visible = night > 0.0
 	_wake_light.light_energy = night * 1.5
+	# Finer, faster droplets at the rider's rail in the close chase view.
+	var rail := _spray[0]
+	var count := 148 if detailed else 80
+	if rail.amount != count:
+		rail.amount = count
 	for p: CPUParticles3D in _spray + _burst:
 		var drop := p.mesh as SphereMesh
 		drop.radius = weights.dot(Vector4(0.066, 0.041, 0.021, 0.025))
-		drop.height = drop.radius * (2.0 + 1.4 * weights.z)
+		if p == rail:
+			drop.radius *= 1.0 - 0.61 * realistic
+		drop.height = drop.radius * (2.0 + (3.0 if p == rail else 1.4) * realistic)
 		p.color = Color.WHITE.lerp(Color("41faff"), night)
 
 
@@ -674,17 +684,19 @@ func _draw_rope() -> void:
 	_rope_mesh.clear_surfaces()
 	var a := boat.tow_point(rider.anchor)
 	var b := rider.handle_point()
-	if rider.state == Rider.State.FALLEN:
+	if rider.state == Rider.State.FALLEN and not rider.model.realistic:
 		# Loose handle skips along behind the boat
-		var z := minf(rider.rope_length, 14.0 + rider.fallen_for * 4.0)
-		b = Vector3(sin(clock * 3.0) * 0.5, surface(0, z) + 0.12, z)
+		b = rider.loose_handle()
 	var slack := clampf(1.0 - rider.tension / 250.0, 0.0, 1.0)
 	var sag := 0.12 + slack * 0.7
 	_rope_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in 17:
 		var t := i / 16.0
 		var p := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
-		var side := (b - a).cross(_camera.global_position - p).normalized() * lerpf(0.03, 0.018, t)
+		var width := lerpf(0.03, 0.018, t)
+		if rider.model.realistic:
+			width *= 0.61
+		var side := (b - a).cross(_camera.global_position - p).normalized() * width
 		_rope_mesh.surface_set_color(Color.WHITE)
 		_rope_mesh.surface_set_normal(Vector3(-0.4, 0.8, 0.4))
 		_rope_mesh.surface_add_vertex(p - side)

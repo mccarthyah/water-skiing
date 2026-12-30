@@ -9,6 +9,7 @@ const TRIM := Color("ffd84a")
 
 var handle := Vector3(0, 1, 17)
 var realistic := false
+var athlete: Athlete
 
 var _parts := {}
 var _boards: Array[Node3D] = []
@@ -22,7 +23,7 @@ func set_realistic(active: bool, rider: Rider) -> void:
 	if realistic == active:
 		return
 	realistic = active
-	if not _parts.is_empty():
+	if not _boards.is_empty():
 		build(_skis)
 		pose(rider, 0.0) # The regular pose update may be paused.
 
@@ -32,6 +33,7 @@ func build(skis: bool) -> void:
 		c.hide()
 		c.queue_free()
 	_parts.clear()
+	athlete = null
 	_boards.clear()
 	_skis = skis
 	var count := 2 if skis else 1
@@ -50,7 +52,8 @@ func build(skis: bool) -> void:
 			Toon.add(holder, Toon.box(Vector3(0.36, 0.012, 0.1)), Color("ff5a5f"), Vector3(0, 0.075, 0.52), Vector3(-9, 0, 0), false)
 			Toon.add(holder, Toon.box(Vector3(0.36, 0.012, 0.1)), Color("ff5a5f"), Vector3(0, 0.075, -0.52), Vector3(9, 0, 0), false)
 	if realistic:
-		Athlete.build(self, _parts)
+		athlete = Athlete.new()
+		add_child(athlete)
 		return
 	for s: String in ["l", "r"]:
 		_parts["foot_" + s] = Toon.add(self, Toon.box(Vector3(0.14, 0.13, 0.28)), SUIT)
@@ -74,7 +77,7 @@ func build(skis: bool) -> void:
 
 
 func pose(r: Rider, dt: float) -> void:
-	if _parts.is_empty():
+	if _boards.is_empty():
 		return
 	_t += dt
 	var b := r.body_basis()
@@ -95,6 +98,23 @@ func pose(r: Rider, dt: float) -> void:
 		want *= 0.35 + 0.65 * r.get_up
 	_lean = _lean.lerp(want, 1.0 - exp(-10.0 * dt))
 
+	# Boards and feet
+	var roll := Basis(b.z, -r.edge * 0.62)
+	var feet: Array[Vector3] = []
+	for i in 2:
+		var sgn := -1.0 if i == 0 else 1.0
+		var at := base + b * (Vector3(sgn * 0.17, 0, 0.08 - sgn * 0.12) if _skis else Vector3(0, 0, sgn * 0.27))
+		if _skis:
+			_boards[i].transform = Transform3D(roll * b, at + Vector3(0, 0.02 + sgn * r.edge * 0.05, 0))
+		if not realistic:
+			feet.append(at + (roll * b).y * 0.12)
+	if not _skis:
+		_boards[0].transform = Transform3D(roll * b, base + Vector3(0, 0.02, 0))
+
+	if realistic:
+		handle = athlete.pose(r, b, base, _lean, _boards, _t)
+		return
+
 	var squat := clampf(r.crouch, 0.0, 1.0)
 	var hip_h := lerpf(0.78, 0.42, squat)
 	var hips := base + up * hip_h + _lean * 0.42
@@ -104,23 +124,6 @@ func pose(r: Rider, dt: float) -> void:
 		hips -= b.x * squat * 0.12
 	var spine := (up + _lean * 0.6 + to_boat * (0.22 + 0.4 * squat) * (0.0 if fallen else 1.0)).normalized()
 	var chest := hips + spine * 0.5
-
-	# Boards and feet
-	var roll := Basis(b.z, -r.edge * 0.62)
-	var feet: Array[Vector3] = []
-	for i in 2:
-		var sgn := -1.0 if i == 0 else 1.0
-		var at := base + b * (Vector3(sgn * 0.17, 0, 0.08 - sgn * 0.12) if _skis else Vector3(0, 0, sgn * 0.27))
-		if _skis:
-			_boards[i].transform = Transform3D(roll * b, at + Vector3(0, 0.02 + sgn * r.edge * 0.05, 0))
-		if realistic:
-			# Keep the boot soles on the bindings as each ski banks separately.
-			var mount := _boards[i].position if _skis else at + Vector3.UP * 0.02
-			feet.append(mount + (roll * b).y * (0.103 if _skis else 0.111))
-		else:
-			feet.append(at + (roll * b).y * 0.12)
-	if not _skis:
-		_boards[0].transform = Transform3D(roll * b, base + Vector3(0, 0.02, 0))
 
 	# Shoulders: skiers square to the boat, boarders stay half side-on
 	var across := to_boat.cross(Vector3.UP).normalized()
@@ -145,10 +148,10 @@ func pose(r: Rider, dt: float) -> void:
 		var bend := (b.x if not _skis else -b.z) * (1.0 if _skis else -1.0) + up * 0.2
 		if not _skis:
 			bend = to_boat * 0.4 - b.x + b.z * sgn * 0.5
-		var knee := _joint(hip, feet[i], 0.42, 0.42, bend)
+		var knee := solve_joint(hip, feet[i], 0.42, 0.42, bend)
 		Toon.place(_parts["thigh_" + s], hip, knee)
 		Toon.place(_parts["shin_" + s], knee, feet[i])
-		var boot_angle := PI * 0.5 + sgn * 0.21 if realistic else -1.2
+		var boot_angle := -1.2
 		_parts["foot_" + s].transform = Transform3D(roll * b * (Basis.IDENTITY if _skis else Basis(Vector3.UP, boot_angle)), feet[i])
 		var shoulder := chest + across * sgn * 0.21 + up * 0.02
 		var hand := handle + across * sgn * 0.12
@@ -158,24 +161,20 @@ func pose(r: Rider, dt: float) -> void:
 			hand = base + b * Vector3(0.24 if not _skis else 0.2, 0.08, 0.05)
 		elif flying and i == 0 and (absf(r.spin) > 2.0):
 			hand = shoulder + across * sgn * 0.4 + up * 0.25
-		var elbow := _joint(shoulder, hand, 0.31, 0.31, -up + across * sgn * 0.5)
+		var elbow := solve_joint(shoulder, hand, 0.31, 0.31, -up + across * sgn * 0.5)
 		Toon.place(_parts["upper_" + s], shoulder, elbow, 0.05)
 		Toon.place(_parts["fore_" + s], elbow, hand, 0.04)
 		_parts["hand_" + s].position = hand
-	if realistic:
-		var back := across.cross(spine).normalized()
-		_parts.torso.transform = Transform3D(Basis(spine.cross(back), spine, back), hips)
-	else:
-		Toon.place(_parts["torso"], hips, chest + up * 0.04, 0.16)
-		Toon.place(_parts["belt"], hips - spine * 0.04, hips + spine * 0.1, 0.1)
+	Toon.place(_parts["torso"], hips, chest + up * 0.04, 0.16)
+	Toon.place(_parts["belt"], hips - spine * 0.04, hips + spine * 0.1, 0.1)
 	var look := (to_boat if not flying and not fallen else _chest_dir)
 	var hz := -(look - spine * look.dot(spine)).normalized()
-	var neck := 0.247 if realistic else 0.36
+	var neck := 0.36
 	_parts["head"].transform = Transform3D(Basis(spine.cross(hz), spine, hz), chest + spine * neck + to_boat * 0.03)
 	Toon.place(_parts["bar"], handle - across * 0.2, handle + across * 0.2, 0.0)
 
 
-func _joint(a: Vector3, c: Vector3, l1: float, l2: float, bend: Vector3) -> Vector3:
+static func solve_joint(a: Vector3, c: Vector3, l1: float, l2: float, bend: Vector3) -> Vector3:
 	var d := c - a
 	var l := clampf(d.length(), 0.05, l1 + l2 - 0.005)
 	var n := d.normalized()

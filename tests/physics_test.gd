@@ -77,12 +77,51 @@ func _test_water_styles(game: Game) -> void:
 	check(game.waves.steps == steps and game.surface(3.5, 18.0) == surface and game.rider.pos == position, "style leaves the ride intact")
 	game.water_style = Water.Style.REALISTIC
 	game._apply_water_style(false)
-	game._start_ride("slalom")
-	game.rider.model.pose(game.rider, DT)
-	check(game.rider.model._boards.size() == 2 and game.rider.model._parts.torso.transform.is_finite(),
-		"Realistic skier uses both skis and poses after gear change")
+	_test_athlete(game)
 	game.water_style = Water.Style.CARTOON
 	game._apply_water_style(false)
+
+
+func _test_athlete(game: Game) -> void:
+	var r := game.rider
+	for mode: String in ["slalom", "wake"]:
+		game._start_ride(mode)
+		var athlete := r.model.athlete
+		var rig := athlete.skeleton
+		var stable := true
+		var attached := true
+		var held := true
+		check(r.model._boards.size() == (2 if r.skis else 1), "bindings match " + mode)
+		for frame in 120:
+			r.state = Rider.State.RIDING if frame < 60 else Rider.State.FLYING
+			r.crouch = frame / 120.0
+			r.edge = sin(frame * 0.13)
+			r.heading = r.edge * 1.1
+			r.grab_in = frame >= 85
+			if frame >= 60:
+				r.spin = (frame - 60) * TAU / 60
+				r.flip = -r.spin
+			r.model.pose(r, DT)
+			for i in rig.get_bone_count():
+				var bone := rig.get_bone_global_pose(i)
+				stable = stable and bone.is_finite() and absf(bone.basis.determinant() - 1.0) < 0.001
+			for i in 2:
+				var suffix := "_l" if i == 0 else "_r"
+				var board := r.model._boards[i if r.skis else 0]
+				var foot := rig.get_bone_global_pose(rig.find_bone("foot" + suffix)).origin
+				var offset := board.transform.affine_inverse() * foot
+				var target := Vector3(0, 0.1, 0) if r.skis else Vector3(0, 0.105, 0.27 if i == 0 else -0.27)
+				attached = attached and offset.distance_to(target) < 0.001
+			var left := rig.get_bone_global_pose(rig.find_bone("hand_l")).origin
+			var right := rig.get_bone_global_pose(rig.find_bone("hand_r")).origin
+			var bar := athlete._bar.position
+			held = held and absf(minf(left.distance_to(bar), right.distance_to(bar)) - 0.12) < 0.001
+		check(stable and attached and held, mode + " rig stays finite, planted and holding the bar through turns and tricks")
+		r.state = Rider.State.FALLEN
+		r.model.pose(r, DT)
+		check(athlete._bar.position.distance_to(r.loose_handle()) < 0.001, "handle releases after a fall")
+	r.grab_in = false
+	game._start_ride("wake")
 
 
 func _crest(w: WaveField, z: float) -> Vector2:
