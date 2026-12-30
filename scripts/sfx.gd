@@ -32,6 +32,7 @@ func start_loops() -> void:
 		_wash.play()
 
 
+## Update the looping engine and wash sounds from the ride's rpm and spray.
 func loops(rpm: float, spray: float) -> void:
 	_engine.pitch_scale = clampf(rpm, 0.4, 2.0)
 	_engine.volume_db = -60.0 if muted else -19.0
@@ -39,11 +40,14 @@ func loops(rpm: float, spray: float) -> void:
 	_wash.pitch_scale = 0.85 + spray * 0.4
 
 
+## Silence the looping sounds (used when paused or on the menu).
 func quiet() -> void:
 	_engine.volume_db = -60.0
 	_wash.volume_db = -60.0
 
 
+## Play a one-shot sound, round-robin across a small pool of players so
+## overlapping shots don't cut each other off.
 func shot(sound: String, volume_db := -6.0, pitch := 1.0) -> void:
 	if muted:
 		return

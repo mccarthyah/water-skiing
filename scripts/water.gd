@@ -21,6 +21,10 @@ var _mirror: Camera3D
 
 
 func setup(waves: WaveField) -> void:
+	# Build a non-uniform grid: fine spacing inside the solver region (with
+	# half-cell offsets across the wake for the curling lip), coarse spacing
+	# beyond it to the horizon. This keeps vertex count low while resolving
+	# the wake and keeps the skirt stretching to the shore.
 	var xs := PackedFloat32Array([-600, -250, -110, -60, -36, -25, -21])
 	for i in WaveField.COLS:
 		var x := WaveField.X0 + i * WaveField.DX
@@ -38,6 +42,7 @@ func setup(waves: WaveField) -> void:
 		for x in xs:
 			verts.append(Vector3(x, 0, z))
 	var w := xs.size()
+	# Two triangles per grid cell.
 	for j in zs.size() - 1:
 		for i in w - 1:
 			var a := j * w + i
@@ -137,13 +142,17 @@ func _sync_reflection(camera: Camera3D) -> void:
 	_mirror.look_at_from_position(pos, pos + forward)
 
 
+## Push the current wave field, shader parameters and spray sheet to the
+## water material every frame. The field textures are double-buffered: only
+## uploaded when the solver advanced, so a paused frame costs no update.
 func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, camera: Camera3D, bank_origin: float) -> void:
 	if waves.steps != _seen:
 		_seen = waves.steps
-		_front = 1 - _front
+		_front = 1 - _front ## swap the double-buffered field textures
 		_tex[_front].update(_image(waves))
 		_mat.set_shader_parameter("field_cur", _tex[_front])
 		_mat.set_shader_parameter("field_prev", _tex[1 - _front])
+	# Always push the per-frame uniforms the shader needs.
 	_mat.set_shader_parameter("phase", waves.phase)
 	_mat.set_shader_parameter("crest_scale", waves.crest_scale)
 	_mat.set_shader_parameter("travel", travel)

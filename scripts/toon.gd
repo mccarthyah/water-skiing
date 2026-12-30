@@ -62,6 +62,7 @@ static func tube(bottom: float, top: float, length: float, sides := 10) -> Cylin
 
 
 ## Unit-height capsule, stretched between two joints by place().
+## Used for limbs and torso; place() sets its transform and length.
 static func limb(parent: Node3D, radius: float, color: Color) -> MeshInstance3D:
 	var m := CapsuleMesh.new()
 	m.radius = radius
@@ -71,6 +72,8 @@ static func limb(parent: Node3D, radius: float, color: Color) -> MeshInstance3D:
 	return add(parent, m, color)
 
 
+## Stretch a unit-height capsule from point `a` to point `b`, with a little
+## extra length so the joints overlap at the ends.
 static func place(node: Node3D, a: Vector3, b: Vector3, extra := 0.08) -> void:
 	var d := b - a
 	var l := maxf(d.length(), 0.001)
@@ -81,6 +84,7 @@ static func place(node: Node3D, a: Vector3, b: Vector3, extra := 0.08) -> void:
 
 ## Closed skin over a list of equal-length rings. Smooth by default, so a hull
 ## or ramp keeps its curve under the light; pass flat for crisp-edged shapes.
+## Each ring's colour comes from the matching entry in `colors`.
 static func loft(rings: Array, colors: Array, cap_color := Color.WHITE, smooth := true) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)

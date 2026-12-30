@@ -55,6 +55,8 @@ float chop(vec2 p) {
 
 void vertex() {
 	vec3 p = VERTEX;
+	// Map world position to solver cell indices. The solver covers x in
+	// [-19.75, 19.75] and z in [-5.5, 35.1] at DX = 0.5.
 	float x = (p.x + 19.75) * 2.0;
 	int i = int(floor(x));
 	int j = int(round((p.z + 5.5) * 2.0));
@@ -63,6 +65,7 @@ void vertex() {
 	vec2 grad = vec2(0.0);
 	v_foam = 0.0;
 	if (inside) {
+		// Bilinear gradient of the height field; foam read from the second layer.
 		float left = cell(i - 1, j, 0);
 		h = cell(i, j, 0);
 		float right = cell(i + 1, j, 0);
@@ -70,6 +73,7 @@ void vertex() {
 		v_foam = cell(i, j, 1);
 		if (fract(x) > 0.25) {
 			// Cubic midpoint across the wake, bounded near the hull.
+			// Gives the wake its curling lip between the grid rows.
 			float far_right = cell(i + 2, j, 0);
 			grad.x = (right - h) * 2.0;
 			grad.y = 0.5 * (grad.y + cell(i + 1, j + 1, 0) - cell(i + 1, j - 1, 0));
@@ -88,6 +92,7 @@ void vertex() {
 	// Beyond the solver the mesh spacing grows too large to resolve chop.
 	near = mix(1.0 - smoothstep(19.0, 37.0, length(p.xz)), near, styles.x);
 	float c0 = chop(w) * near;
+	// Wind chop gradient added to the surface normal.
 	grad += vec2(chop(w + vec2(0.5, 0.0)) - chop(w - vec2(0.5, 0.0)), chop(w + vec2(0.0, 0.5)) - chop(w - vec2(0.0, 0.5))) * near;
 	h += c0;
 	// Keep the churned hump behind the transom from hiding the boat
@@ -319,12 +324,17 @@ void fragment() {
 	float shore = bank_distance();
 	vec3 col = vec3(0.0);
 	vec3 foam = whitewater(w);
+	// Sum the active styles by weight; the blend weights are per-frame
+	// uniforms so styles cross-fade without restarting the run.
 	if (styles.x > 0.0) col += styles.x * cartoon_water(w, dist, foam);
 	if (styles.z > 0.0) {
+		// Realistic needs the screen-space textures for reflection and refraction.
 		col += styles.z * lake_water(w, dist, shore, PROJECTION_MATRIX * VIEW_MATRIX,
-				SCREEN_UV, VIEW_MATRIX, INV_PROJECTION_MATRIX, VERTEX.z, foam);
+			SCREEN_UV, VIEW_MATRIX, INV_PROJECTION_MATRIX, VERTEX.z, foam);
 	}
 	if (styles.y + styles.w > 0.0) {
+		// The drawn styles (cel + night) are layered, then their contact
+		// shadows applied, before being added to the sum.
 		vec3 drawn = vec3(0.0);
 		if (styles.y > 0.0) drawn += styles.y * cel_water(w, shore, foam);
 		if (styles.w > 0.0) drawn += styles.w * night_water(w, shore, foam);
@@ -334,5 +344,6 @@ void fragment() {
 		drawn *= 1.0 - (1.0 - smoothstep(0.7, 1.0, boat)) * boat_shadow.w;
 		col += drawn;
 	}
+	// Fade to haze at the horizon so the water meets the sky.
 	ALBEDO = mix(col, mix(haze, vec3(0.17, 0.15, 0.34), styles.w), smoothstep(70.0, 420.0, dist) * 0.9);
 }

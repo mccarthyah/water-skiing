@@ -43,15 +43,17 @@ func set_realistic(enabled: bool, noise: Texture2D) -> void:
 			_alpine.align_banks(_chunks)
 
 
+## Move the shoreline chunks and clouds with the boat. Each chunk wraps
+## back by the full loop length when it streams past the rider.
 func advance(dt: float, speed: float) -> void:
 	for c in _chunks:
 		c.position.z += speed * dt
 		if c.position.z > 60.0 + CHUNK * 0.5:
-			c.position.z -= CHUNK * COUNT
+			c.position.z -= CHUNK * COUNT ## recycle to the far end
 	for c in _clouds:
-		c.position.x = wrapf(c.position.x + dt * 1.5, -380.0, 380.0)
+		c.position.x = wrapf(c.position.x + dt * 1.5, -380.0, 380.0) ## drift sideways
 	if _alpine and _alpine.visible:
-		_alpine.align_banks(_chunks)
+		_alpine.align_banks(_chunks) ## keep Realistic banks in sync with the chunks
 
 
 func bank_origin() -> float:

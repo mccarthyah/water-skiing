@@ -80,16 +80,18 @@ func start_pass(seconds_apart: float, speed: float, first: float) -> void:
 
 func advance(dt: float, speed: float, distance: float, rider: Rider) -> void:
 	_t += dt
+	# Spawn the next wake feature when the boat reaches the next marker.
 	if mode == "wake" and distance > _next_at:
 		_spawn_feature()
 		_next_at = distance + 62.0
 	var pointed := false
 	for it in items:
-		it.z += speed * dt
+		it.z += speed * dt ## items stream towards +z with the boat
 		var node: Node3D = it.node
 		var y := 0.0
 		match it.type:
 			"star":
+				# Stars bob and spin; collected when the rider passes close.
 				y = it.y + sin(_t * 3.0 + it.z * 0.2) * 0.12
 				node.rotation.y = _t * 3.0
 				if not it.done and rider.state != Rider.State.FALLEN:
@@ -101,6 +103,7 @@ func advance(dt: float, speed: float, distance: float, rider: Rider) -> void:
 				y = _bob(it)
 				if not it.done and it.z >= rider.pos.z:
 					it.done = true
+					# Cleared if the rider passed outside the buoy's x.
 					var ok: bool = rider.state != Rider.State.FALLEN and rider.pos.x * signf(it.x) > absf(it.x) - 0.35
 					node.get_node("Arrow").visible = false
 					buoy_passed.emit(ok)
@@ -115,6 +118,7 @@ func advance(dt: float, speed: float, distance: float, rider: Rider) -> void:
 			"gate":
 				y = _bob(it)
 		node.position = Vector3(it.x, y, it.z)
+	# Remove items that have streamed past the rider.
 	for i in range(items.size() - 1, -1, -1):
 		if items[i].z > 46.0:
 			items[i].node.queue_free()

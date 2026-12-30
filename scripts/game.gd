@@ -100,7 +100,7 @@ func _build_sun_node() -> void:
 
 ## Shadow of the boat on the water, offset along the sun. The water shader is
 ## lit by hand, so it needs the blob spelled out rather than read from the
-## shadow map.
+## shadow map. Returns (x, z, radius, opacity) as a shader-ready Vector4.
 func _boat_shadow() -> Vector4:
 	var h := maxf(boat.position.y + 0.7, 0.2)
 	var off := Vector2(-SUN_DIR.x, -SUN_DIR.z) * (h / SUN_DIR.y)
@@ -234,6 +234,8 @@ func _select_water(style: Water.Style) -> void:
 	_save()
 
 
+## Animate the four style weights toward the selected style, so the water
+## cross-fades. Called with animate=false for the initial setup.
 func _apply_water_style(animate := true) -> void:
 	hud.set_water_style(water_style)
 	if _style_tween:
@@ -249,19 +251,21 @@ func _apply_water_style(animate := true) -> void:
 
 
 func _blend_water(weights: Vector4) -> void:
+	# Apply the four style weights to every system that reads them.
 	_style_weights = weights
 	water.set_style(weights, _camera)
 	var realistic := weights.z
-	var detailed := realistic >= 0.5
+	var detailed := realistic >= 0.5 ## at least half Realistic swaps in detail
 	scenery.set_realistic(detailed, water.turbulence)
 	boat.set_realistic(detailed)
 	if rider.model.realistic != detailed:
 		rider.model.set_realistic(detailed, rider)
 		if phase == Phase.PAUSED:
-			_draw_rope()
+			_draw_rope() ## paused, so refresh the rope for the new model
 	course.set_realistic(detailed)
 	_environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if detailed else Environment.REFLECTION_SOURCE_DISABLED
 	_sky.set_shader_parameter("alpine", realistic)
+	# Night is the bioluminescent weight; blend sun, fog and ambient to it.
 	var night := weights.w
 	course.set_night(night)
 	_sky.set_shader_parameter("night", night)
@@ -340,10 +344,11 @@ func ramp_at(x: float, z: float) -> float:
 
 
 func splash(at: Vector3, strength: float) -> void:
+	# Push a wave crest and foam at the splash point, and fire a particle burst.
 	waves.push(at.x, at.z, 2.6 * strength, 1.0)
 	waves.add_foam(at.x, at.z, 1.15, 0.7 + strength)
 	var p := _burst[_burst_i]
-	_burst_i = (_burst_i + 1) % _burst.size()
+	_burst_i = (_burst_i + 1) % _burst.size() ## round-robin the burst emitters
 	p.position = Vector3(at.x, at.y + 0.1, at.z)
 	p.direction = Vector3(0, 1, 0.9)
 	p.spread = 48.0
@@ -351,13 +356,16 @@ func splash(at: Vector3, strength: float) -> void:
 	p.initial_velocity_max = 4.5 + 5.5 * strength
 	p.restart()
 	if strength > 0.5:
-		_shake = maxf(_shake, strength * 0.3)
+		_shake = maxf(_shake, strength * 0.3) ## screen shake on big splashes
 	if phase == Phase.PLAYING:
 		sfx.shot("splash", lerpf(-20.0, -5.0, strength), randf_range(0.85, 1.15))
 
 
 # --- Flow ---------------------------------------------------------------------
 
+## Reset the run for a mode and gear, then rebuild the course and tow boat.
+## Wakeboard is always the board; slalom uses the chosen ski unless it's the
+## single slalom ski.
 func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 	water.spray.reset()
 	mode = new_mode
@@ -384,6 +392,8 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		_next_pass(110.0)
 
 
+## Set the tow speed and wake strength for the rider's gear, and feed both
+## into the wave solver so the wake matches the ride.
 func _set_boat(speed: float) -> void:
 	water_speed = speed
 	var strength := WAKE_SKI if rider.skis else WAKE_BOARD
@@ -575,16 +585,18 @@ func _lose_life() -> void:
 # --- Per-frame ----------------------------------------------------------------
 
 func _physics_process(dt: float) -> void:
+	# Paused, or playing in portrait, skip the simulation entirely.
 	if phase == Phase.PAUSED or (hud.portrait() and phase == Phase.PLAYING):
 		return
 	var playing := phase == Phase.PLAYING
+	# Real player reads input; otherwise the autopilot drives the run.
 	if playing and not bot_override:
 		_read_input()
 	else:
 		bot.drive(rider, course, mode == "slalom", dt)
-	clock = fposmod(clock + dt, TAU * 10.0)
+	clock = fposmod(clock + dt, TAU * 10.0) ## wraps so shaders cycle cleanly
 	distance += water_speed * dt
-	travel = fposmod(travel + water_speed * dt, 200.0)
+	travel = fposmod(travel + water_speed * dt, 200.0) ## wraps with the field
 	waves.advance(dt)
 	rider.step(dt)
 	water.spray.step(dt, rider, water_speed, rider.state == Rider.State.RIDING and not rider.on_ramp)
@@ -592,6 +604,7 @@ func _physics_process(dt: float) -> void:
 	scenery.advance(dt, water_speed)
 	_disturb_water()
 
+	# Respawn timer: when it expires, put the rider back on the water.
 	if _respawn_in > 0.0:
 		_respawn_in -= dt
 		if _respawn_in <= 0.0:
@@ -636,18 +649,24 @@ func _read_input() -> void:
 
 
 func _disturb_water() -> void:
+	# Only push disturbances on the frame the solver stepped, so the rider
+	# pushes the water exactly once per solver step.
 	if not waves.stepped:
 		return
 	if rider.state == Rider.State.RIDING and not rider.on_ramp:
+		# The rider's hull pushes a wake crest and foam behind it.
 		waves.push(rider.pos.x, rider.pos.z + 0.3, 0.35 + rider.spray * 1.1, 0.75)
 		waves.add_foam(rider.pos.x, rider.pos.z + 0.5, 0.42 + rider.spray * 0.7, 0.45 + rider.spray * 0.35)
 	elif rider.state == Rider.State.FALLEN and rider.pos.y < 0.4:
+		# A fallen rider churns foam at the surface.
 		waves.add_foam(rider.pos.x, rider.pos.z, 0.7, 0.8)
 
 
 func _process(dt: float) -> void:
 	if phase == Phase.PAUSED:
 		return
+	# Rider contact shadow on the water: position, radius and opacity.
+	# Airborne riders cast a larger, darker shadow that grows with height.
 	var shadow := Vector4(rider.pos.x, rider.pos.z, 0.75, 0.0)
 	var lift := rider.pos.y - surface(rider.pos.x, rider.pos.z)
 	if rider.state == Rider.State.FLYING:
@@ -656,7 +675,8 @@ func _process(dt: float) -> void:
 	elif rider.state == Rider.State.RIDING:
 		shadow.w = 0.4
 	if rider.gear == Rider.Gear.TUBE:
-		shadow.z += 0.48
+		shadow.z += 0.48 ## the tube's shadow is offset toward the tow
+	# Boat heaves on the chop and pulls sideways with the rope tension.
 	boat.ride(dt, chop(0, -3), chop(0, 2), clampf(rider.pos.x * rider.tension / 9000.0, -1, 1))
 	# Both endpoints must use this frame's boat trim and hand positions.
 	rider.model.pose(rider, dt)
@@ -683,6 +703,8 @@ func _process(dt: float) -> void:
 
 
 func _draw_rope() -> void:
+	# The rope is rebuilt every frame as an ImmediateMesh strip: 17 segments
+	# between the boat's tow point and the rider's hand, sagging with slack.
 	_rope_mesh.clear_surfaces()
 	var a := boat.tow_point(rider.anchor)
 	var b := rider.handle_point()
@@ -690,14 +712,17 @@ func _draw_rope() -> void:
 		# Loose handle skips along behind the boat
 		b = rider.loose_handle()
 	var slack := clampf(1.0 - rider.tension / 250.0, 0.0, 1.0)
-	var sag := 0.12 + slack * 0.7
+	var sag := 0.12 + slack * 0.7 ## deeper sag when the rope is slack
 	_rope_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in 17:
 		var t := i / 16.0
+		# Parabolic sag, deepest at the midpoint.
 		var p := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
-		var width := lerpf(0.03, 0.018, t)
+		var width := lerpf(0.03, 0.018, t) ## rope thins toward the hand
 		if rider.model.realistic:
 			width *= 0.61
+		# Cross the rope's direction with the camera direction for the strip's
+		# lateral offset, so the rope is always readable from the camera.
 		var side := (b - a).cross(_camera.global_position - p).normalized() * width
 		_rope_mesh.surface_set_color(Color.WHITE)
 		_rope_mesh.surface_set_normal(Vector3(-0.4, 0.8, 0.4))
@@ -709,13 +734,15 @@ func _draw_rope() -> void:
 
 
 func _drive_spray() -> void:
+	# Main fan leaves the loaded rail; a thin one trails the tail.
 	var on := rider.state == Rider.State.RIDING and not rider.on_ramp
 	for i in 2:
 		var p := _spray[i]
-		# Main fan leaves the loaded rail; a thin one trails the tail
+		# Main fan only when the rail is loaded; the tail always trails.
 		p.emitting = on and (rider.spray > 0.14 if i == 0 else true)
 		p.position = rider.pos + Vector3(0, 0.05, 0.2 + i * 0.4)
 		if i == 0:
+			# Match the spray sheet's launch direction and speed.
 			var launch := water.spray.launch
 			p.position = water.spray.origin
 			p.direction = launch.normalized()
@@ -729,6 +756,7 @@ func _drive_spray() -> void:
 
 
 func _move_camera(dt: float) -> void:
+	# Smooth the camera toward a wanted position/look, with a menu orbit.
 	var r := rider.pos
 	var want: Vector3
 	var look: Vector3
@@ -739,24 +767,29 @@ func _move_camera(dt: float) -> void:
 		want = Vector3(sin(a) * 15.0 + r.x * 0.5, 3.1, 16.0 + cos(a) * 15.0)
 		look = Vector3(r.x * 0.5, -2.6 + clampf(r.y, 0.0, 3.5) * 0.8, 11.0)
 	else:
+		# Chase cam: offset behind and above the rider, rising with air time.
 		var z := minf(r.z, 24.0)
 		var up := maxf(r.y, 0.0)
 		want = Vector3(r.x * 0.86, 2.9 + up * 0.55, z + 6.4 + up * 0.35)
 		look = Vector3(r.x * 0.62, 1.15 + up * 0.5, z - 9.0)
-	var k := 1.0 - exp(-7.0 * dt)
+	var k := 1.0 - exp(-7.0 * dt) ## exponential smoothing factor
 	_cam_pos = _cam_pos.lerp(want, k)
 	_cam_look = _cam_look.lerp(look, k)
 	_shake = maxf(_shake - dt * 0.7, 0.0)
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.3
+	# Keep the camera above the water surface.
 	_cam_pos.y = maxf(_cam_pos.y, surface(_cam_pos.x, _cam_pos.z) + 0.8)
 	_camera.look_at_from_position(_cam_pos + jitter, _cam_look, Vector3.UP)
+	# Widen the field of view slightly with sideways speed for a sense of pace.
 	_camera.fov = lerpf(_camera.fov, 58.0 + clampf(absf(rider.vel.x) * 0.7, 0.0, 9.0), k * 0.4)
 
 
 ## Drops 3D resolution on devices that cannot hold the frame rate.
+## First reduces 3D render scale, then turns off shadows entirely.
 func _tune_resolution(dt: float) -> void:
 	if headless_test:
 		return
+	# Accumulate slow-frame time; ease down when the rate recovers.
 	_slow_for = _slow_for + dt if Engine.get_frames_per_second() < 48.0 else maxf(_slow_for - dt, 0.0)
 	var vp := get_viewport()
 	if _slow_for > 2.0 and vp.scaling_3d_scale > 0.5:

@@ -91,6 +91,27 @@ Both riders share the joint solver in `scripts/rider_model.gd`. Ramp panels
 follow the same height curve as the launch physics in `scripts/course.gd`.
 `scripts/model_mesh.gd` combines the details on each rigid part into one mesh.
 
+## Performance
+
+The simulation is light enough for single-threaded GDScript on a phone.
+Measured on the web build:
+
+- **Wave solver:** ~0.85 ms per full step. The step is split into three
+  stages spread across the frames between boat-cell advances, so a frame
+  only runs the stage it is due.
+- **Full simulation:** ~0.5 ms per tick at 60 Hz (`?mode=wake&bot=1&skip=40`
+  prints `Simulation: X ms per tick` in the browser console).
+- **Export size:** ~36 MB total; `index.pck` ~2.5 MB (the menu art is imported
+  lossy), `index.wasm` ~31 MB.
+
+The solver packs four 20-column strips into the lanes of a `Vector4` and
+solves them together, and the GPU unpacks the same layout, so uploads need no
+conversion. Moving with the boat is a lossless one-row array shift. Shadows
+are the one expensive part, so `Game._tune_resolution()` drops the 3D render
+scale first and then turns the sun's shadows off entirely on devices that
+cannot hold 48 fps. The Realistic water's mirrored SubViewport is disabled
+below 70% render scale.
+
 ### Editing the Realistic rider
 
 Godot imports `assets/athlete.glb` directly. The 15-bone skin uses vertex

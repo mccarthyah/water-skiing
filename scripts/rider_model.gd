@@ -99,23 +99,25 @@ func pose(r: Rider, dt: float) -> void:
 	# Rotate about the middle of the body, not the board
 	var base := r.pos
 	if flying or fallen:
-		base += (Vector3.UP - up) * 0.75
+		base += (Vector3.UP - up) * 0.75 ## lift the pivot to the body centre
+	# Direction to the boat, ignoring the vertical (horizontal pull only).
 	var to_boat := (r.anchor - r.pos) * Vector3(1, 0, 1)
 	to_boat = to_boat.normalized()
 
 	# Lean away from the pull, and into the turn
 	var want := Vector3.ZERO
 	if r.state == Rider.State.RIDING:
+		# Lean back against the rope and sideways into the carve, scaled by grip.
 		want = -to_boat * (0.22 + 0.25 * absf(r.edge)) + Vector3(r.edge * 0.75, 0, 0)
-		want *= 0.35 + 0.65 * r.get_up
+		want *= 0.35 + 0.65 * r.get_up ## ease the lean in as the rider recovers
 	_lean = _lean.lerp(want, 1.0 - exp(-10.0 * dt))
 
-	# Boards and feet
+	# Kneeboard and tube pose from the deck; the rest build a standing pose.
 	if _gear == Rider.Gear.KNEE or _gear == Rider.Gear.TUBE:
 		_pose_low(r, b)
 		return
 	var _skis := r.skis
-	var roll := Basis(b.z, -r.edge * 0.62)
+	var roll := Basis(b.z, -r.edge * 0.62) ## bank the board/skis into the turn
 	var feet: Array[Vector3] = []
 	for i in 2:
 		var sgn := -1.0 if i == 0 else 1.0
@@ -134,10 +136,10 @@ func pose(r: Rider, dt: float) -> void:
 		return
 
 	var squat := clampf(r.crouch, 0.0, 1.0)
-	var hip_h := lerpf(0.78, 0.42, squat)
+	var hip_h := lerpf(0.78, 0.42, squat) ## hips lower as the rider crouches
 	var hips := base + up * hip_h + _lean * 0.42
 	if _skis:
-		hips += b.z * squat * 0.22
+		hips += b.z * squat * 0.22 ## skiers shift forward into the squat
 	else:
 		hips -= b.x * squat * 0.12
 	var spine := (up + _lean * 0.6 + to_boat * (0.22 + 0.4 * squat) * (0.0 if fallen else 1.0)).normalized()
@@ -153,6 +155,7 @@ func pose(r: Rider, dt: float) -> void:
 	if _chest_dir.dot(to_boat) < 0.0 and not flying:
 		_chest_dir = -_chest_dir
 
+	# Hands reach toward the tow line, more when the rope is taut.
 	var reach := chest + to_boat * lerpf(0.34, 0.56, clampf(r.tension / 900.0, 0.0, 1.0)) - up * 0.12
 	if flying:
 		reach = chest + to_boat * 0.38 - up * 0.2
@@ -169,22 +172,27 @@ func pose(r: Rider, dt: float) -> void:
 		var knee := solve_joint(hip, feet[i], 0.42, 0.42, bend)
 		Toon.place(_parts["thigh_" + s], hip, knee)
 		Toon.place(_parts["shin_" + s], knee, feet[i])
-		var boot_angle := -1.2
+		var boot_angle := -1.2 ## boarders' feet are angled inward
 		_parts["foot_" + s].transform = Transform3D(roll * b * (Basis.IDENTITY if _skis else Basis(Vector3.UP, boot_angle)), feet[i])
 		var shoulder := chest + across * sgn * 0.21 + up * 0.02
-		var hand := handle + across * sgn * 0.12
+		var hand := handle + across * sgn * 0.12 ## hands straddle the bar
 		if fallen:
+			# Arms flail out and up while tumbling.
 			hand = shoulder + across * sgn * 0.35 + up * (0.25 + 0.2 * sin(_t * 13.0 + sgn))
 		elif flying and r.grab_in and i == 1:
+			# Grab: the right hand reaches the board.
 			hand = base + b * Vector3(0.24 if not _skis else 0.2, 0.08, 0.05)
 		elif flying and i == 0 and (absf(r.spin) > 2.0):
+			# Trick spin: the left arm flies out for balance.
 			hand = shoulder + across * sgn * 0.4 + up * 0.25
+		# Two-bone IK: solve the elbow between shoulder and hand.
 		var elbow := solve_joint(shoulder, hand, 0.31, 0.31, -up + across * sgn * 0.5)
 		Toon.place(_parts["upper_" + s], shoulder, elbow, 0.05)
 		Toon.place(_parts["fore_" + s], elbow, hand, 0.04)
 		_parts["hand_" + s].position = hand
 	Toon.place(_parts["torso"], hips, chest + up * 0.04, 0.16)
 	Toon.place(_parts["belt"], hips - spine * 0.04, hips + spine * 0.1, 0.1)
+	# Head looks along the chosen direction, orthogonalised to the spine.
 	var look := (to_boat if not flying and not fallen else _chest_dir)
 	var hz := -(look - spine * look.dot(spine)).normalized()
 	var neck := 0.36
@@ -198,20 +206,22 @@ func _pose_low(r: Rider, b: Basis) -> void:
 	var tube := _gear == Rider.Gear.TUBE
 	var fallen := r.state == Rider.State.FALLEN
 	var flying := r.state == Rider.State.FLYING
-	var bank := 0.16 if tube else 0.38
+	var bank := 0.16 if tube else 0.38 ## how much the deck banks into the turn
+	# Deck frame: the rider's basis tilted about the back axis by the edge.
 	var frame := b * Basis(Vector3.BACK, -r.edge * bank)
 	var base := r.pos
 	if flying or fallen:
-		base += (Vector3.UP - frame.y) * 0.42
+		base += (Vector3.UP - frame.y) * 0.42 ## lift the pivot to the body centre
 	var deck := Transform3D(frame, base)
 	_boards[0].transform = deck
 	var fold := r.crouch
+	# Hips sit on the deck, folding forward as the rider crouches.
 	var hips := deck * Vector3(0, 0.55 - fold * 0.103, 0.064 + fold * 0.095)
 	if tube:
 		hips = deck * Vector3(0, 0.35 - fold * 0.042, 0.073)
 	var forward := -frame.z
 	var up := frame.y
-	var reach := 0.27 + 0.35 * fold
+	var reach := 0.27 + 0.35 * fold ## torso lean forward over the deck
 	if tube:
 		reach = -0.18 + 0.28 * fold + (0.22 if r.grab_in else 0.0)
 	var spine := (up + forward * reach + frame.x * r.edge * 0.23).normalized()
@@ -266,16 +276,21 @@ func _pose_low(r: Rider, b: Basis) -> void:
 	if realistic:
 		athlete.apply_pose()
 	if tube:
+		# The tow eye is where the rope attaches to the inflatable.
 		handle = deck * TowGear.HITCH
 	else:
 		if fallen:
 			bar = r.loose_handle()
 			across = Vector3.RIGHT
+		# The handle the rope is drawn to; the athlete rig builds the bar itself.
 		handle = athlete.grip(bar, across, r.anchor) if realistic else bar
 		if not realistic:
 			Toon.place(_parts.bar, bar - across * 0.2, bar + across * 0.2, 0.0)
 
 
+## Two-bone inverse kinematics: given a start point `a`, end point `c`, bone
+## lengths `l1`/`l2`, and a preferred `bend` direction, return the joint (knee
+## or elbow) position. Clamps the distance so the bones can't invert.
 static func solve_joint(a: Vector3, c: Vector3, l1: float, l2: float, bend: Vector3) -> Vector3:
 	var d := c - a
 	var l := clampf(d.length(), 0.05, l1 + l2 - 0.005)

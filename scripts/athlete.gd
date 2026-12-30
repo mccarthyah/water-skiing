@@ -35,11 +35,14 @@ func _ready() -> void:
 
 ## Rotate the pelvis with the bindings and the shoulders towards the tow line.
 ## Keep both boots planted even when the two skis bank at different heights.
+## Returns the hand position the rope is drawn to.
 func pose(r: Rider, b: Basis, base: Vector3, lean: Vector3, boards: Array[Node3D], time: float) -> Vector3:
 	var flying := r.state == Rider.State.FLYING
 	var fallen := r.state == Rider.State.FALLEN
 	var grabbing := flying and r.grab_in
+	# Horizontal direction to the boat (the rope pull).
 	var to_boat := (r.anchor - r.pos).slide(Vector3.UP).normalized()
+	# Boarders stand side-on to the boat; skiers face forward.
 	var pelvis := b if r.skis else b * Basis(Vector3.UP, PI * 0.5)
 	var squat := clampf(r.crouch, 0.0, 1.0)
 	var tuck := smoothstep(0.25, 0.8, squat) if grabbing else 0.0
@@ -48,16 +51,19 @@ func pose(r: Rider, b: Basis, base: Vector3, lean: Vector3, boards: Array[Node3D
 	var spine := b.y + lean * 0.6
 	if not flying and not fallen:
 		spine += to_boat * (0.22 + 0.4 * squat)
+	# Tuck the spine slightly when grabbing.
 	spine = (spine + (pelvis.x * 0.52 - pelvis.z * 0.93) * tuck).normalized()
 	var chest := hips + spine * 0.5
 	var across := pelvis.x.slide(spine).normalized()
 	if not flying and not fallen:
+		# Twist the shoulders toward the tow line while riding.
 		var toward := to_boat.cross(Vector3.UP).slide(spine).normalized()
 		var twist := clampf(across.signed_angle_to(toward, spine), -1.02, 1.02)
 		across = across.rotated(spine, twist * 0.83)
 	var forward := spine.cross(across)
 	joint("pelvis", hips, pelvis)
 	joint("torso", hips, Basis(across, spine, -forward))
+	# Head gaze blends forward stance with looking at the boat.
 	var gaze := forward.lerp(to_boat, 0.12 if flying or fallen else 0.68).slide(spine).normalized()
 	joint("head", chest + spine * 0.233 + gaze * 0.038, Basis(gaze.cross(spine), spine, -gaze))
 
@@ -69,24 +75,28 @@ func pose(r: Rider, b: Basis, base: Vector3, lean: Vector3, boards: Array[Node3D
 		var side := -1.0 if i == 0 else 1.0
 		var board := boards[i] if r.gear == Rider.Gear.SKIS else boards[0]
 		var hip := hips + pelvis.x * side * 0.1
+		# Foot placement on the board, in the board's local frame.
 		var foot := board.transform * (Vector3.UP * 0.1 if r.skis else Vector3(0, 0.105, -side * 0.27))
 		if r.gear == Rider.Gear.SLALOM:
 			foot = board.transform * Vector3(0, 0.129, 0.03 + side * 0.19)
 		var yaw := -side * 0.047 if r.skis else PI * 0.5 - side * 0.21
 		var boot := board.basis * Basis(Vector3.UP, yaw)
+		# Two-bone IK for the knee, bending along the boot's side.
 		var knee := RiderModel.solve_joint(hip, foot, 0.42, 0.42, -boot.z + pelvis.x * side * 0.18)
 		limb("thigh_" + s, hip, knee, boot.x)
 		limb("shin_" + s, knee, foot, boot.x)
 		joint("foot_" + s, foot, boot)
 
 		var shoulder := chest + across * side * 0.211
-		var hand := handle + across * side * 0.12
+		var hand := handle + across * side * 0.12 ## hands straddle the bar
 		if fallen:
 			hand = shoulder + across * side * 0.35 + b.y * (0.25 + 0.2 * sin(time * 13.0 + side))
 		elif grabbing and i == 1:
+			# Grab: the right hand reaches a point on the board.
 			var edge := Vector3(0.087, 0.054, -0.18) if r.skis else Vector3(-0.217, 0.054, -0.095)
 			hand = shoulder + (board.transform * edge - shoulder).limit_length(0.61)
 		elif flying and not grabbing and i == 0 and absf(r.spin) > 2.0:
+			# Trick spin: the left arm flies out for balance.
 			hand = shoulder + across * side * 0.4 + b.y * 0.25
 		var elbow := RiderModel.solve_joint(shoulder, hand, 0.31, 0.31, -spine + across * side * 0.5)
 		limb("upper_" + s, shoulder, elbow, across)
@@ -98,11 +108,16 @@ func pose(r: Rider, b: Basis, base: Vector3, lean: Vector3, boards: Array[Node3D
 	return grip(handle, Vector3.RIGHT if fallen else across, r.anchor)
 
 
+## Set a bone's pose: the desired frame applied to its rest basis, positioned
+## at `origin` in the boat's frame. The actual transform is computed in
+## apply_pose(), which converts to local space for the Skeleton3D.
 func joint(key: StringName, origin: Vector3, frame: Basis) -> void:
 	var i: int = _indices[key]
 	_poses[i] = Transform3D(frame * _rest[i], origin)
 
 
+## Write all solved poses into the skeleton. Converts each bone's global
+## pose to a local transform relative to its parent bone.
 func apply_pose() -> void:
 	for i in _poses.size():
 		var parent := skeleton.get_bone_parent(i)
@@ -114,8 +129,9 @@ func apply_pose() -> void:
 
 ## The rest limbs point down. Share a hinge axis across the bend to prevent
 ## a half-turn of the sleeve or trouser leg when the limb straightens.
+## `lateral` is the shared hinge axis; returns the limb's frame at `a`.
 func limb(key: StringName, a: Vector3, b: Vector3, lateral: Vector3) -> Basis:
-	var y := b.direction_to(a)
+	var y := b.direction_to(a) ## the limb's long axis points from b back to a
 	var z := lateral.cross(y)
 	if z.length_squared() < 0.0001:
 		z = (Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).cross(y)
@@ -125,12 +141,15 @@ func limb(key: StringName, a: Vector3, b: Vector3, lateral: Vector3) -> Basis:
 	return frame
 
 
+## Tube rider: hide the hand bar and its bridle lines.
 func hide_grip() -> void:
 	_bar.hide()
 	for line in _bridle:
 		line.hide()
 
 
+## Place the tow bar across the grip, with bridle lines converging to a knot
+## on the tow line. Returns the knot position the rope is drawn to.
 func grip(centre: Vector3, across: Vector3, tow: Vector3) -> Vector3:
 	var left := centre - across * 0.206
 	var right := centre + across * 0.206

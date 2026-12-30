@@ -66,13 +66,16 @@ func _input(event: InputEvent) -> void:
 		var at: Vector2 = event.position
 		if event.pressed:
 			if at.x < size.x * 0.5:
+				# Left half: the steering stick. Only one finger at a time.
 				if _stick_id < 0:
 					_stick_id = event.index
 					_origin = at.clamp(Vector2(STICK_RADIUS, STICK_RADIUS), size - Vector2(STICK_RADIUS, STICK_RADIUS * 0.6))
 					_set_stick(at)
 			elif at.y > size.y * 0.3:
+				# Right half, lower third: JUMP or GRAB, whichever is nearer.
 				_fingers[event.index] = "grab" if at.distance_to(_grab_at()) < at.distance_to(_jump_at()) else "jump"
 		else:
+			# Lift: release the stick if that finger held it, else drop a button.
 			if event.index == _stick_id:
 				_stick_id = -1
 				stick = Vector2.ZERO
@@ -82,12 +85,15 @@ func _input(event: InputEvent) -> void:
 		_set_stick(event.position)
 
 
+## Recompute the button states from which fingers currently hold them.
 func _update_buttons() -> void:
 	jump = "jump" in _fingers.values()
 	grab = "grab" in _fingers.values()
 	queue_redraw()
 
 
+## Convert a raw touch offset from the stick origin into a normalised,
+## deadzone-curved stick vector in the range -1..1.
 func _set_stick(at: Vector2) -> void:
 	var v := (at - _origin) / STICK_RADIUS
 	stick = Vector2(_curve(v.x), _curve(v.y))
