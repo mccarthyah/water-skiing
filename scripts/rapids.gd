@@ -13,13 +13,7 @@ const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 5.4
 
-# A half-metre grid for the entire course. Red stores standing wave height,
-# green stores local current strength. Both races use the same riverbed.
-const CELLS_PER_M := 2
-const HALF_COLS := 20 * CELLS_PER_M
-static var _field: Image
-static var field_texture: ImageTexture
-
+var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
 var kayak := false
 var speed := POOL_SPEED
@@ -41,26 +35,17 @@ func build(solo: bool, scenery: Scenery) -> void:
 	kayak = solo
 	add_child(craft)
 	craft.build(kayak)
-	var gate_mesh := _poles(GATE_RADIUS, false)
+	var posts := [_poles(0.0, -1.0), _poles(0.0, 1.0)]
 	var rock_mesh := _boulder()
-	# Stagger the boulders while keeping a repeatable racing line.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 481
 	for i in LANES.size():
-		var at := (i + 1) * SPACING
-		var x: float = LANES[i]
-		_feature("gate", gate_mesh, x, at)
-		for s: float in [-1, 1]:
-			var gap := rng.randf_range(6.4, 8.6)
-			_feature("rock", rock_mesh, x + s * gap, at + rng.randf_range(-4, 4), rng.randf_range(1.2, 2.0))
-			_feature("rock", rock_mesh, s * rng.randf_range(11.5, 14), at - rng.randf_range(9, 24), rng.randf_range(1.5, 2.6))
-		if i > 0:
-			var line: float = (x + LANES[i - 1]) * 0.5
-			var offset := rng.randf_range(3.8, 5.8) * (-1 if rng.randf() < 0.5 else 1)
-			_feature("rock", rock_mesh, line + offset, at - 20.0, rng.randf_range(1.0, 1.6))
-	_feature("finish", _poles(13.0, true), 0.0, LENGTH)
-	if not _field:
-		_build_field()
+		var pair := _feature("gate", null, LANES[i], (i + 1) * SPACING)
+		for mesh in posts:
+			var post := MeshInstance3D.new()
+			post.mesh = mesh
+			pair.add_child(post)
+	for rock in flow.rocks:
+		_feature("rock", rock_mesh, rock.x, rock.y, rock.z)
+	_feature("finish", _poles(13.0), 0.0, LENGTH)
 	for side: float in [-1, 1]:
 		var p := CPUParticles3D.new()
 		p.amount = 64
@@ -76,17 +61,21 @@ func build(solo: bool, scenery: Scenery) -> void:
 	_update_features(scenery)
 
 
-func _feature(kind: String, mesh: Mesh, x: float, at: float, radius := 1.0) -> void:
+func _feature(kind: String, mesh: Mesh, x: float, at: float, radius := 1.0) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	add_child(node)
 	node.hide()
 	_features.append({"kind": kind, "node": node, "x": x, "at": at, "radius": radius, "done": false})
+	return node
 
 
-func _poles(half_width: float, finish: bool) -> Mesh:
+func _poles(half_width: float, single_side := 0.0) -> Mesh:
 	var m := ModelMesh.new()
+	var finish := single_side == 0.0
 	for side: float in [-1, 1]:
+		if not finish and side != single_side:
+			continue
 		var x := side * half_width
 		var color := Color("ff3b13") if side < 0 else Color("04ce81")
 		m.oval(Vector3(x, 0, 0), Vector3(0.37, 0.55, 0.37), color)
@@ -114,66 +103,15 @@ func _boulder() -> Mesh:
 	var stone := Toon.ball(1.0)
 	stone.radial_segments = 7
 	stone.rings = 4
+	m.add(Toon.tube(1.05, 0.94, 1.4, 10), Color("313f4c"), Vector3(0, -0.75, 0))
 	m.add(stone, Color("495666"), Vector3(0, -0.04, 0), Basis.from_euler(Vector3(-0.19, 0, 0.24)).scaled(Vector3(1, 0.89, 0.83)))
 	m.add(stone, Color("74838b"), Vector3(0.53, -0.05, 0.33), Basis.from_scale(Vector3(0.61, 0.58, 0.7)))
 	m.add(stone, Color("293747"), Vector3(-0.54, -0.04, -0.38), Basis.from_scale(Vector3(0.65, 0.51, 0.73)))
 	return m.bake()
 
 
-func _build_field() -> void:
-	var rows := int(LENGTH * CELLS_PER_M) + 1
-	_field = Image.create(2 * HALF_COLS + 1, rows, false, Image.FORMAT_RGH)
-	# Boulders leave narrow, turbulent tongues downstream, even in a pool.
-	for rock in _features:
-		if rock.kind != "rock":
-			continue
-		var col := roundi(rock.x * CELLS_PER_M) + HALF_COLS
-		var row := roundi(rock.at * CELLS_PER_M)
-		var radius := ceili(rock.radius * CELLS_PER_M * 1.8)
-		for j in range(maxi(0, row - radius), mini(rows, row + 4 * radius)):
-			for i in range(maxi(0, col - radius), mini(_field.get_width(), col + radius + 1)):
-				var delta := Vector2(i - col, (j - row - radius) * 0.45) / radius
-				var churn := 1.0 - smoothstep(0.1, 1.0, delta.length_squared())
-				_field.set_pixel(i, j, Color(0, maxf(churn, _field.get_pixel(i, j).g), 0))
-
-	# Warp each crest sideways and vary its spacing. Long stretches of
-	# broken water alternate with smoother pools and sheltered side lanes.
-	var noise := FastNoiseLite.new()
-	noise.seed = 314
-	noise.frequency = 1.0
-	noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-	for j in rows:
-		var d := j / float(CELLS_PER_M)
-		var entry := smoothstep(3.0, 18.0, d)
-		var reach := 0.56 * sin(d * 0.093 - 1.0) + 0.32 * sin(d * 0.157 - 0.6)
-		var phase := d * 1.03 + 2.7 * sin(d * 0.18)
-		var angle := 0.46 * sin(d * 0.07)
-		for i in _field.get_width():
-			var x := (i - HALF_COLS) / float(CELLS_PER_M)
-			var lane := noise.get_noise_2d(x * 0.098, d * 0.045)
-			var strength := entry * smoothstep(-0.46, 0.62, reach + 0.79 * lane)
-			strength = maxf(strength, _field.get_pixel(i, j).g)
-			var bend := noise.get_noise_2d(x * 0.16, d * 0.12)
-			var chop := noise.get_noise_2d(x * 0.53, d * 0.62)
-			var crest := sin(phase + 2.6 * bend + angle * x)
-			var h := (0.035 + strength * 0.27) * crest + (0.04 + 0.19 * strength) * chop
-			_field.set_pixel(i, j, Color(h, strength, 0))
-	field_texture = ImageTexture.create_from_image(_field)
-
-
-## Match the water shader's linear filtering between riverbed samples.
-func _sample(x: float, z: float) -> Color:
-	var u := clampf(HALF_COLS + x * CELLS_PER_M, 0.0, 2 * HALF_COLS)
-	var v := clampf((distance - z) * CELLS_PER_M, 0.0, _field.get_height() - 1)
-	var i := mini(int(u), _field.get_width() - 2)
-	var j := mini(int(v), _field.get_height() - 2)
-	var a := _field.get_pixel(i, j).lerp(_field.get_pixel(i + 1, j), u - i)
-	var b := _field.get_pixel(i, j + 1).lerp(_field.get_pixel(i + 1, j + 1), u - i)
-	return a.lerp(b, v - j)
-
-
 func height(x: float, z: float) -> float:
-	return _sample(x, z).r
+	return flow.sample(x, distance - z).r * RiverFlow.SURFACE_SCALE
 
 
 ## Aim along the gap between successive rock formations, looking ahead
@@ -188,15 +126,17 @@ func auto_steer() -> float:
 func step(dt: float, steer: float, power: bool, brace: bool, scenery: Scenery) -> void:
 	elapsed += dt
 	power = power and not brace
-	var strength := _sample(craft.position.x, 0).g
-	var current := lerpf(POOL_SPEED, RAPID_SPEED, strength)
+	var water := flow.sample(craft.position.x, distance)
+	# Keep the race moving even in the recirculating pocket behind a rock.
+	var current := clampf(water.a, 0.9, RAPID_SPEED)
+	current = lerpf(POOL_SPEED, current, smoothstep(0, 8, distance))
 	var thrust := (4.6 if kayak else 3.5) if power else 0.0
 	var target := current * 0.58 if brace else current + thrust
 	speed = lerpf(speed, target, 1.0 - exp(-dt * 1.85))
 	distance += speed * dt
 	scenery.advance(dt, speed)
 	# Cross-currents and inertia move the hull even after the paddle comes up.
-	var drift := (0.23 + strength * 0.83) * sin(distance * 0.155) + 0.48 * scenery.turn_acceleration
+	var drift := water.b + 0.24 * scenery.turn_acceleration
 	var turn_speed := (7.6 if kayak else 6.2) * lerpf(0.65, 1.0, smoothstep(3.5, 8.0, speed))
 	var goal := steer * turn_speed + drift * (0.15 if brace else 1.0)
 	var response := (5.6 if kayak else 3.2) * (1.7 if brace else 1.0)
@@ -267,4 +207,12 @@ func _update_features(scenery: Scenery) -> void:
 		var pose := scenery.course_transform(item.x, z)
 		if item.kind == "rock":
 			pose.basis = pose.basis.rotated(Vector3.UP, item.at).scaled(Vector3.ONE * item.radius)
+		elif item.kind == "gate":
+			# The buoys can sit on opposite sides of a standing wave.
+			for i in 2:
+				var dx := (2 * i - 1) * GATE_RADIUS
+				var x: float = item.x + dx
+				var weight := 1.0 - smoothstep(28, 70, Vector2(x, z).length())
+				var post := node.get_child(i) as MeshInstance3D
+				post.position = Vector3(dx, height(x, z) * weight, 0)
 		node.transform = pose

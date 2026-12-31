@@ -410,7 +410,7 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		add_child(rapids)
 		scenery.reset_route()
 		rapids.build(mode == "kayak", scenery)
-		water.set_rapids(true)
+		water.set_rapids(rapids.flow)
 		rapids.gate.connect(_on_gate)
 		rapids.impact.connect(_on_rock)
 		travel = 0.0
@@ -418,7 +418,7 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		_cam_pos = Vector3(0, 3.3, 7)
 		_cam_look = Vector3(0, 0, -4)
 		return
-	water.set_rapids(false)
+	water.set_rapids(null)
 	rider.model.set_realistic(_style_weights.z >= 0.5, rider)
 	if mode == "wake" and gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]:
 		gear = Rider.Gear.BOARD
@@ -824,6 +824,7 @@ func _show_race(dt: float) -> void:
 	_camera.fov = lerpf(_camera.fov, 55.0 + water_speed * 0.52, k)
 	_wake_light.position = pos + Vector3(0, 2, 1)
 	var shadow := Vector4(pos.x, pos.z, 0.72 if rapids.kayak else 1.58, 0.6)
+	water.align_rapids(scenery)
 	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, scenery.bank_frame())
 	if phase == Phase.PLAYING:
 		sfx.loops(0, rapids.intensity)

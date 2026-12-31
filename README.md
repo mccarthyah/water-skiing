@@ -41,10 +41,10 @@ to the inflatable, so the rider holds both side grips throughout the ride.
 
 Choose **Whitewater** from the main menu. Both races follow the same bends.
 The raft rolls less and takes longer to turn. The kayak accelerates to a
-higher speed and turns quickly. Without paddling, both craft drift at about
-3.6 m/s in calm pools and up to 5.4 m/s through rapids. Steer into smoother
-water for more time to line up a gate. Brace to slow down, reduce drift and
-soften collisions.
+higher speed and turns quickly. Both craft launch at 3.6 m/s. Without paddling,
+the current carries you at up to 5.4 m/s. Look for slower water behind rocks
+and faster streams along their sides. Brace to slow down, reduce sideways
+drift and soften collisions.
 
 Pass between each pair of flags for 100 points. Consecutive gates raise
 the multiplier up to 5×. Hitting a rock or missing a gate resets it.
@@ -71,10 +71,33 @@ Let go of the stick before landing and the rider lines up the board.
 
 ## How the water works
 
-Whitewater uses a shared map of standing waves and current strength for the
-whole race. `scripts/rapids.gd` builds it once, including turbulent patches
-downstream of boulders. The hull samples the same wave heights as the renderer
-at the bow, stern, center and both sides. The tow rides use the wake solver below.
+### Whitewater flow
+
+The central 40 m of the race channel has a simulated bed with a winding deep
+channel, shallow shelves, gravel bars and submerged ledges. On a 0.5 m grid,
+`tools/river_flow.cpp` solves the two-dimensional shallow-water equations
+with a downhill grade, bed friction and solid boundaries at the race rocks.
+Compression, shear and steep wave fronts generate foam that the current
+carries downstream.
+
+The fixed course is simulated offline. `assets/rapids.res` stores the rocks,
+water depth, local surface height, both components of velocity and foam.
+The game bends that map along the course. The hull and renderer use the same
+surface, with local heights scaled to 65% to keep the rocks visible. The
+current pushes the craft forward and sideways. Paddling and collisions
+affect the craft without changing the stored river flow.
+
+To change the bed or rock layout, edit `tools/bake_rapids.gd` and rebuild
+the resource from the project root after importing the project in Godot.
+Create the `build` directory first if needed. On Windows the compiler
+output should be `build/river_flow.exe`.
+
+```sh
+g++ -std=c++17 -O3 -fno-math-errno tools/river_flow.cpp -o build/river_flow
+godot --headless --path . --script res://tools/bake_rapids.gd
+```
+
+### Tow rides
 
 `scripts/wave_field.gd` solves a linear dispersive (Boussinesq-type) wave
 equation on an 80 x 72 grid that travels with the boat. The hull is a pressure

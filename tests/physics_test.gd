@@ -225,6 +225,30 @@ func _test_whitewater(game: Game) -> void:
 
 
 func _test_rapid_field(race: Rapids) -> void:
+	var flow := race.flow
+	var blocked := 0
+	var split := 0
+	var head_drop := 0.0
+	var bypass := 0.0
+	for rock in flow.rocks:
+		var x := rock.x
+		var d := rock.y
+		var r := rock.z + 0.65
+		var center := flow.sample(x, d)
+		if center.g == 0 and center.b == 0 and center.a == 0:
+			blocked += 1
+		var wake := flow.sample(x, d + r)
+		head_drop += flow.sample(x, d - r).r - wake.r
+		bypass += (flow.sample(x - r, d).a + flow.sample(x + r, d).a) * 0.5 - wake.a
+		# Strong cross-currents can divert both streams to one side.
+		if flow.sample(x - 0.8 * r, d - 0.7 * r).b < 0 and flow.sample(x + 0.8 * r, d - 0.7 * r).b > 0:
+			split += 1
+	var count := flow.rocks.size()
+	check(count > 0 and blocked == count, "every boulder blocks water")
+	check(split > 0.8 * count, "approaching current splits around boulders")
+	check(head_drop > 0.5 * count, "water piles up on the upstream faces")
+	check(bypass > 1.5 * count, "side currents outrun the sheltered wakes")
+
 	var calm := INF
 	var rough := 0.0
 	var difference := 0.0
@@ -233,7 +257,8 @@ func _test_rapid_field(race: Rapids) -> void:
 		for j in 20:
 			var z := -start - j * 0.5
 			var h := race.height(0, z)
-			energy += h * h
+			# A flat pool can sit above or below the local mean level.
+			energy += pow(h - race.height(0, z - 0.5), 2)
 			difference += absf(h - race.height(0, z - 200))
 		calm = minf(calm, energy)
 		rough = maxf(rough, energy)

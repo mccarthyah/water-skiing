@@ -100,12 +100,27 @@ func set_sun(dir: Vector3, color: Color) -> void:
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
 
-func set_rapids(active: bool) -> void:
-	if active:
-		_mat.set_shader_parameter("rapid_field", Rapids.field_texture)
-		_mat.set_shader_parameter("rapid_scale", float(Rapids.CELLS_PER_M))
-	_mat.set_shader_parameter("rapids", active)
-	spray.visible = not active
+func set_rapids(flow: RiverFlow) -> void:
+	if flow:
+		_mat.set_shader_parameter("rapid_field", ImageTexture.create_from_image(flow.field))
+		_mat.set_shader_parameter("rapid_foam", ImageTexture.create_from_image(flow.foam))
+		_mat.set_shader_parameter("rapid_scale", float(flow.cells_per_m))
+		_mat.set_shader_parameter("rapid_height_scale", RiverFlow.SURFACE_SCALE)
+	_mat.set_shader_parameter("rapids", flow != null)
+	spray.visible = flow == null
+
+
+## Use the exact same moving frame as the rocks. Each row describes the
+## centre offset and lateral axis every two metres ahead of the paddler.
+func align_rapids(scenery: Scenery) -> void:
+	var rows := PackedVector4Array()
+	rows.resize(33)
+	for i in rows.size():
+		var z := -2.0 * i
+		var pose := scenery.course_transform(0, z)
+		var axis := scenery.course_transform(1, z).origin - pose.origin
+		rows[i] = Vector4(pose.origin.x, pose.origin.z - z, axis.x, axis.z)
+	_mat.set_shader_parameter("rapid_rows", rows)
 
 
 func set_style(weights: Vector4, camera: Camera3D) -> void:
