@@ -390,8 +390,9 @@ void fragment() {
 	if (styles.x > 0.0) col += styles.x * cartoon_water(w, dist, foam);
 	if (styles.z > 0.0) {
 		// Realistic needs the screen-space textures for reflection and refraction.
-		col += styles.z * lake_water(w, dist, shore, PROJECTION_MATRIX * VIEW_MATRIX,
-			SCREEN_UV, VIEW_MATRIX, INV_PROJECTION_MATRIX, VERTEX.z, foam);
+		mat4 river_view = VIEW_MATRIX * MODEL_MATRIX;
+		col += styles.z * lake_water(w, dist, shore, PROJECTION_MATRIX * river_view,
+			SCREEN_UV, river_view, INV_PROJECTION_MATRIX, VERTEX.z, foam);
 	}
 	if (styles.y + styles.w > 0.0) {
 		// The drawn styles (cel + night) are layered, then their contact

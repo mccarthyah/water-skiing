@@ -101,6 +101,7 @@ func set_sun(dir: Vector3, color: Color) -> void:
 
 
 func set_rapids(flow: RiverFlow) -> void:
+	_mat.set_shader_parameter("sun_dir", global_basis.inverse() * _sun)
 	if flow:
 		_mat.set_shader_parameter("rapid_field", ImageTexture.create_from_image(flow.field))
 		_mat.set_shader_parameter("rapid_foam", ImageTexture.create_from_image(flow.foam))
@@ -160,11 +161,11 @@ func _sync_reflection(camera: Camera3D) -> void:
 	var size := vp.get_visible_rect().size
 	_reflection.size = Vector2i(448, roundi(448.0 * size.y / size.x))
 	_mirror.fov = camera.fov
-	var pos := camera.global_position
-	pos.y = -pos.y
-	var forward := -camera.global_basis.z
-	forward.y = -forward.y
-	_mirror.look_at_from_position(pos, pos + forward)
+	# Mirror across the river plane, including the whitewater grade.
+	var up := global_basis.y
+	var pos := camera.global_position.bounce(up)
+	var forward := (-camera.global_basis.z).bounce(up)
+	_mirror.look_at_from_position(pos, pos + forward, up)
 
 
 ## Push the current wave field, shader parameters and spray sheet to the
@@ -187,6 +188,6 @@ func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_s
 	spray.draw_sheet()
 	_mat.set_shader_parameter("rider_shadow", shadow)
 	_mat.set_shader_parameter("boat_shadow", boat_shadow)
-	_mat.set_shader_parameter("camera_pos", camera.global_position)
+	_mat.set_shader_parameter("camera_pos", to_local(camera.global_position))
 	if _reflection and _reflection.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
 		_sync_reflection(camera)

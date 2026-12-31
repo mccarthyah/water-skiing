@@ -11,10 +11,11 @@ const ROWS := int(Rapids.LENGTH * SCALE) + 1
 func _initialize() -> void:
 	var data := Flow.new()
 	data.cells_per_m = SCALE
+	data.grade = 0.068
 	data.rocks = _rocks()
 	var bed := _riverbed(data.rocks)
 	var input := FileAccess.open("res://build/bed.txt", FileAccess.WRITE)
-	input.store_line("%d %d %f" % [WIDTH, ROWS, 1.0 / SCALE])
+	input.store_line("%d %d %f %f" % [WIDTH, ROWS, 1.0 / SCALE, data.grade])
 	for y in ROWS:
 		var line := PackedStringArray()
 		for x in WIDTH:

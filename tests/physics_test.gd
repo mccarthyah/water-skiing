@@ -222,10 +222,12 @@ func _test_whitewater(game: Game) -> void:
 		game._to_menu()
 		check(not game.rapids and game.boat.visible and game.rider.visible and game._rope.visible
 			and game.water.spray.visible and not hud.touch.paddling, "tow ride restored")
+		check(game.water.global_basis.is_equal_approx(Basis.IDENTITY), "tow water is level again")
 
 
 func _test_rapid_field(race: Rapids) -> void:
 	var flow := race.flow
+	_test_river_profile(race)
 	var blocked := 0
 	var split := 0
 	var head_drop := 0.0
@@ -264,6 +266,52 @@ func _test_rapid_field(race: Rapids) -> void:
 		rough = maxf(rough, energy)
 	check(rough > 0.5 and calm < 0.08, "rough stretches alternate with calm pools")
 	check(difference / 1000 > 0.08, "rapids do not repeat every 200 metres")
+
+
+func _test_river_profile(race: Rapids) -> void:
+	var flow := race.flow
+	var largest_step := 0.0
+	var previous := race.to_global(Vector3(0, race.height(0, 0), 0)).y
+	for j in range(1, 15 * flow.cells_per_m + 1):
+		var z := -float(j) / flow.cells_per_m
+		var level := race.to_global(Vector3(0, race.height(0, z), z)).y
+		largest_step = maxf(largest_step, level - previous)
+		previous = level
+	check(largest_step < 0.05, "no hydraulic jump in the open launch pool")
+	check(race.global_basis.z.y > 0.0, "the rendered race descends downstream")
+
+	# A wave can rise as a fast current slows. Across a whole reach, the
+	# flow-weighted total head (elevation plus kinetic head) should fall.
+	var heads := PackedFloat32Array()
+	var levels := PackedFloat32Array()
+	var worst_gain := -INF
+	var largest_rise := 0.0
+	var span := 2 * flow.cells_per_m
+	var reach := 10 * flow.cells_per_m
+	for j in flow.field.get_height():
+		var flux := 0.0
+		var energy_flux := 0.0
+		var surface := 0.0
+		var wet := 0
+		for i in flow.field.get_width():
+			var c := flow.field.get_pixel(i, j)
+			if c.g <= 0.0:
+				continue
+			surface += c.r
+			wet += 1
+			var discharge := c.g * c.a
+			flux += discharge
+			energy_flux += discharge * (c.r + (c.b * c.b + c.a * c.a) / (2.0 * 9.81))
+		var fall := flow.grade * j / flow.cells_per_m
+		var head := energy_flux / flux - fall
+		heads.append(head)
+		levels.append((surface / wet - fall) * RiverFlow.SURFACE_SCALE)
+		if j >= span:
+			largest_rise = maxf(largest_rise, levels[j] - levels[j - span])
+		if j >= reach:
+			worst_gain = maxf(worst_gain, head - heads[j - reach])
+	check(largest_rise < 0.3, "no channel-wide step over 30 cm in two metres")
+	check(worst_gain < 0.0, "the river loses energy over every ten-metre reach")
 
 
 func _test_equipment(game: Game) -> void:

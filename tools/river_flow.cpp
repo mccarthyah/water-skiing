@@ -8,8 +8,7 @@
 #include <vector>
 
 using namespace std;
-// The dense boulder runs need enough fall to form breaking waves between pools.
-constexpr float g = 9.81f, grade = 0.068f, drag = 0.012f;
+constexpr float g = 9.81f;
 constexpr float inlet_speed = 3.8f, discharge = 5.6f; // m/s and m²/s per metre of width
 
 struct Cell {
@@ -52,8 +51,8 @@ int main(int argc, char **argv) {
     if (argc != 3) return 1;
     ifstream input(argv[1]);
     int w, n;
-    float dx;
-    if (!(input >> w >> n >> dx) || w < 3 || n < 3 || dx <= 0) return 1;
+    float dx, grade;
+    if (!(input >> w >> n >> dx >> grade) || w < 3 || n < 3 || dx <= 0 || grade <= 0) return 1;
     vector<Cell> water(w*n);
     vector<Change> delta(w*n);
     for (auto &c : water) {
@@ -67,6 +66,14 @@ int main(int argc, char **argv) {
     // and obstacles. Prescribe discharge at the inlet, allowing upstream
     // depth to adjust to backwater. Open outlet and slip side walls.
     Cell wall{0, 0, 0, 0, true};
+    // Feed the course from a uniform, subcritical approach. Balance the
+    // bed slope with friction at the inlet depth and prescribed discharge.
+    float inlet_drag = g*grade*water[0].h / sq(discharge / water[0].h);
+    vector<float> approach(n);
+    for (int j = 0; j < n; ++j) {
+        float t = ramp((j*dx - 7.f)/12.f);
+        approach[j] = 1.f - t*t*(3.f - 2.f*t);
+    }
     float max_signal = 13;
     for (float time = 0; time < 240;) {
         float dt = 0.36f * dx / max_signal;
@@ -106,6 +113,10 @@ int main(int argc, char **argv) {
             }
             float u = (c.h*c.u + dt/dx * delta[k].x) / h;
             float v = (c.h*c.v + dt/dx * delta[k].y) / h + g*grade*dt;
+            // Shallow sheets feel more drag from exposed bed roughness.
+            // At depth the submerged cobbles contribute much less.
+            float roughness = 0.012f + 0.053f/(1.f + sq(sq(h/1.12f)));
+            float drag = roughness + approach[k/w]*(inlet_drag - roughness);
             float damping = 1.f + dt*drag*sqrt(u*u + v*v)/h;
             c.h = h;
             c.u = u/damping;
@@ -118,31 +129,21 @@ int main(int argc, char **argv) {
         }
     }
 
-    // Remove only the long backwater trend to fit the game's level shore.
-    // Preserve local steps, bow waves and drawdown. Continue the elevation
-    // just inside the rock for bilinear filtering, leaving its velocity zero.
-    vector<float> stage(n), elevation(w*n);
-    for (int j = 0; j < n; ++j) {
-        float sum = 0;
-        int count = 0;
-        for (int k = j*w; k < (j+1)*w; ++k) {
-            auto c = water[k];
-            if (!c.solid) { sum += c.bed+c.h; ++count; }
-        }
-        stage[j] = sum/count;
+    // A single datum on the inclined river plane preserves the head
+    // difference between reaches. Never re-level individual sections.
+    vector<float> elevation(w*n);
+    double sum_stage = 0;
+    int wet = 0;
+    for (auto c : water) if (!c.solid) {
+        sum_stage += c.bed + c.h;
+        ++wet;
     }
-    for (int j = 0; j < n; ++j) {
-        float sum = 0, weight = 0;
-        for (int r = max(0, j-32); r <= min(n-1, j+32); ++r) {
-            float a = 33-abs(j-r);
-            sum += a*stage[r];
-            weight += a;
-        }
-        for (int k = j*w; k < (j+1)*w; ++k) {
-            auto c = water[k];
-            if (!c.solid) elevation[k] = c.bed+c.h - sum/weight;
-        }
+    float datum = sum_stage / wet;
+    for (int k = 0; k < w*n; ++k) {
+        auto c = water[k];
+        if (!c.solid) elevation[k] = c.bed + c.h - datum;
     }
+    // Continue the surface just inside rocks for bilinear filtering.
     for (int j = 1; j < n-1; ++j) for (int i = 1; i < w-1; ++i) {
         int k = j*w+i;
         if (!water[k].solid) continue;

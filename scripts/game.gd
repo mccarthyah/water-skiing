@@ -25,6 +25,7 @@ var course: Course
 var hud: Hud
 var sfx: Sfx
 var water: Water
+var _river_frame := Node3D.new()
 var boat: Boat
 var scenery: Scenery
 var rapids: Rapids
@@ -146,10 +147,11 @@ func _build_world() -> void:
 	we.environment = env
 	add_child(we)
 
+	add_child(_river_frame)
 	scenery = Scenery.new()
-	add_child(scenery)
+	_river_frame.add_child(scenery)
 	water = Water.new()
-	add_child(water)
+	_river_frame.add_child(water)
 	water.setup(waves, scenery.banks)
 	_sky.set_shader_parameter("cloud_noise", water.turbulence)
 	water.set_sun(SUN_DIR, SUN_COLOR)
@@ -407,7 +409,10 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		hud.touch.tubing = false
 		hud.touch.slalom = false
 		rapids = Rapids.new()
-		add_child(rapids)
+		_river_frame.add_child(rapids)
+		# Water, banks, craft and obstacles share the inclined solver plane.
+		# Apply the same vertical scale to its grade and its local waves.
+		_river_frame.rotation.x = -atan(rapids.flow.grade * RiverFlow.SURFACE_SCALE)
 		scenery.reset_route()
 		rapids.build(mode == "kayak", scenery)
 		water.set_rapids(rapids.flow)
@@ -418,6 +423,7 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		_cam_pos = Vector3(0, 3.3, 7)
 		_cam_look = Vector3(0, 0, -4)
 		return
+	_river_frame.rotation.x = 0.0
 	water.set_rapids(null)
 	rider.model.set_realistic(_style_weights.z >= 0.5, rider)
 	if mode == "wake" and gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]:
@@ -822,7 +828,7 @@ func _show_race(dt: float) -> void:
 	_shake = maxf(0, _shake - dt)
 	_camera.look_at_from_position(_cam_pos + Vector3.UP * sin(clock * 48) * _shake * 0.24, _cam_look)
 	_camera.fov = lerpf(_camera.fov, 55.0 + water_speed * 0.52, k)
-	_wake_light.position = pos + Vector3(0, 2, 1)
+	_wake_light.position = _river_frame.transform * (pos + Vector3(0, 2, 1))
 	var shadow := Vector4(pos.x, pos.z, 0.72 if rapids.kayak else 1.58, 0.6)
 	water.align_rapids(scenery)
 	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, scenery.bank_frame())

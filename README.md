@@ -76,14 +76,17 @@ Let go of the stick before landing and the rider lines up the board.
 The central 40 m of the race channel has a simulated bed with a winding deep
 channel, shallow shelves, gravel bars and submerged ledges. On a 0.5 m grid,
 `tools/river_flow.cpp` solves the two-dimensional shallow-water equations
-with a downhill grade, bed friction and solid boundaries at the race rocks.
-Compression, shear and steep wave fronts generate foam that the current
-carries downstream.
+with a downhill grade and solid boundaries at the race rocks. The launch
+uses a uniform approach flow with bottom drag balancing gravity. Farther
+downstream, shallow water experiences more drag from bed roughness. A fast
+stream can slow and deepen in a hydraulic jump. Compression, shear and
+steep wave fronts generate foam that the current carries downstream.
 
 The fixed course is simulated offline. `assets/rapids.res` stores the rocks,
-water depth, local surface height, both components of velocity and foam.
-The game bends that map along the course. The hull and renderer use the same
-surface, with local heights scaled to 65% to keep the rocks visible. The
+water depth, height relative to one inclined plane, both components of
+velocity and foam. The game bends that map along the course. The banks,
+rocks and boats share the downhill grade. The grade and wave heights are
+both scaled to 65% for display, preserving the direction of slopes. The
 current pushes the craft forward and sideways. Paddling and collisions
 affect the craft without changing the stored river flow.
 

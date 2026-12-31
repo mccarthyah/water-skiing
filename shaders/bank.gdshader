@@ -2,12 +2,13 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
-varying vec3 pos;
+varying float height_above_water;
 varying vec3 n;
 varying float distance_to_eye;
 
 void vertex() {
-	pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	height_above_water = dot(pos, normalize(MODEL_MATRIX[1].xyz));
 	n = MODEL_NORMAL_MATRIX * NORMAL;
 	distance_to_eye = length(pos - CAMERA_POSITION_WORLD);
 }
@@ -29,6 +30,6 @@ void fragment() {
 		col = mix(sand, grass, cover) * (0.4 + shade * 0.63 + speckle * 0.46);
 		col *= 1.0 - 0.53 * smoothstep(6.0, 15.0, UV.x);
 	}
-	col *= 0.54 + 0.46 * smoothstep(-0.06, 0.46, pos.y);
+	col *= 0.54 + 0.46 * smoothstep(-0.06, 0.46, height_above_water);
 	ALBEDO = mix(col, vec3(0.65, 0.79, 0.91), 1.0 - exp(-0.00196 * distance_to_eye));
 }

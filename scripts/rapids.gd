@@ -12,7 +12,7 @@ const GATE_RADIUS := 3.2
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 5.4
-const DRIFT_FACTOR := 0.8 # Preserve the relaxed coasting pace on the steeper course.
+const DRIFT_FACTOR := 0.865 # Keep average free drift near 3.6 m/s.
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
@@ -36,6 +36,7 @@ func build(solo: bool, scenery: Scenery) -> void:
 	kayak = solo
 	add_child(craft)
 	craft.build(kayak)
+	craft.position.y = height(0, 0) + 0.069
 	var posts := [_poles(0.0, -1.0), _poles(0.0, 1.0)]
 	var rock_mesh := _boulder()
 	for i in LANES.size():
@@ -67,7 +68,16 @@ func _feature(kind: String, mesh: Mesh, x: float, at: float, radius := 1.0) -> M
 	node.mesh = mesh
 	add_child(node)
 	node.hide()
-	_features.append({"kind": kind, "node": node, "x": x, "at": at, "radius": radius, "done": false})
+	# Anchor the rock between its upstream pool and its wake. The dry
+	# cells at its centre have no water level to sample.
+	var level := 0.0
+	if kind == "rock":
+		var edge := radius + 0.5
+		level = 0.5 * (height(x, -at + edge) + height(x, -at - edge))
+	elif kind == "finish":
+		level = height(x, -at)
+	_features.append({"kind": kind, "node": node, "x": x, "at": at, "radius": radius,
+		"level": level, "done": false})
 	return node
 
 
@@ -130,8 +140,8 @@ func step(dt: float, steer: float, power: bool, brace: bool, scenery: Scenery) -
 	var water := flow.sample(craft.position.x, distance)
 	# Keep the race moving even in the recirculating pocket behind a rock.
 	var current := clampf(water.a * DRIFT_FACTOR, 0.9, RAPID_SPEED)
-	# Ease past the inlet drop before taking the full current at the first rocks.
-	current = lerpf(POOL_SPEED, current, smoothstep(10, 20, distance))
+	# Ease into the local current as the paddler leaves the launch.
+	current = lerpf(POOL_SPEED, current, smoothstep(0, 12, distance))
 	var thrust := (4.6 if kayak else 3.5) if power else 0.0
 	var target := current * 0.58 if brace else current + thrust
 	speed = lerpf(speed, target, 1.0 - exp(-dt * 1.85))
@@ -207,6 +217,7 @@ func _update_features(scenery: Scenery) -> void:
 		if not node.visible:
 			continue
 		var pose := scenery.course_transform(item.x, z)
+		pose.origin.y = item.level * (1.0 - smoothstep(28, 70, Vector2(item.x, z).length()))
 		if item.kind == "rock":
 			pose.basis = pose.basis.rotated(Vector3.UP, item.at).scaled(Vector3.ONE * item.radius)
 		elif item.kind == "gate":

@@ -6,6 +6,7 @@ const SURFACE_SCALE := 0.65 # Keep rock crowns visible above the bow waves.
 
 @export var rocks: PackedVector3Array # lateral position, downstream distance, radius
 @export var cells_per_m: int
+@export var grade: float # fall per metre of channel
 @export var field: Image # local surface elevation, depth, lateral and downstream m/s
 @export var foam: Image
 
