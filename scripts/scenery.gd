@@ -210,7 +210,7 @@ func _cabin(c: Node3D, side: float, index: int, alpine := false) -> void:
 			Toon.add(c, Toon.tube(0.13, 0.13, 1.8, 6), Color("8a6748"), Vector3(side * (x + px), 0.2, pz))
 
 
-func _pine() -> Mesh:
+static func _pine() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append(st, Toon.tube(0.28, 0.22, 1.4, 6), Color("8a6748"), Vector3(0, 0.7, 0))
@@ -220,7 +220,7 @@ func _pine() -> Mesh:
 	return st.commit()
 
 
-func _round_tree() -> Mesh:
+static func _round_tree() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append(st, Toon.tube(0.28, 0.2, 2.0, 6), Color("8a6748"), Vector3(0, 1.0, 0))
@@ -229,7 +229,7 @@ func _round_tree() -> Mesh:
 	return st.commit()
 
 
-func _append(st: SurfaceTool, mesh: PrimitiveMesh, color: Color, at: Vector3) -> void:
+static func _append(st: SurfaceTool, mesh: PrimitiveMesh, color: Color, at: Vector3) -> void:
 	var a := mesh.get_mesh_arrays()
 	var colors := PackedColorArray()
 	colors.resize(a[Mesh.ARRAY_VERTEX].size())

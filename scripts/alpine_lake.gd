@@ -13,6 +13,16 @@ const BANK_WIDTHS := [0.0, 2.5, 4.5, 7.0, 15.0, 28.0, 52.0, 90.0]
 
 
 func build(shore: Scenery, noise: Texture2D) -> void:
+	prepare(noise)
+	for i in Scenery.COUNT:
+		var chunk := Node3D.new()
+		_banks.append(chunk)
+		add_child(chunk)
+		_populate(chunk, shore, i)
+
+
+## Materials, shared shapes and the distant ranges, without any banks.
+func prepare(noise: Texture2D) -> void:
 	_rng.seed = 349
 	_land.shader = preload("res://shaders/bank.gdshader")
 	_land.set_shader_parameter("detail", noise)
@@ -21,11 +31,6 @@ func build(shore: Scenery, noise: Texture2D) -> void:
 	_stone.radial_segments = 7
 	_stone.rings = 3
 	_mountains(noise)
-	for i in Scenery.COUNT:
-		var chunk := Node3D.new()
-		_banks.append(chunk)
-		add_child(chunk)
-		_populate(chunk, shore, i)
 
 
 func align_banks(chunks: Array[Node3D]) -> void:

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 
+uniform bool canyon = false; // UV2.x holds the height above a sloping river
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 varying float height_above_water;
 varying vec3 n;
@@ -9,6 +10,7 @@ varying float distance_to_eye;
 void vertex() {
 	vec3 pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	height_above_water = dot(pos, normalize(MODEL_MATRIX[1].xyz));
+	if (canyon) height_above_water = COLOR.r < 1.0 ? 0.35 : UV2.x;
 	n = MODEL_NORMAL_MATRIX * NORMAL;
 	distance_to_eye = length(pos - CAMERA_POSITION_WORLD);
 }

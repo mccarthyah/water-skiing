@@ -231,6 +231,7 @@ func _test_rapid_field(race: Rapids) -> void:
 	_test_flat_water(flow)
 	var blocked := 0
 	var split := 0
+	var open := 0
 	var head_drop := 0.0
 	var bypass := 0.0
 	for rock in flow.rocks:
@@ -243,12 +244,16 @@ func _test_rapid_field(race: Rapids) -> void:
 		var wake := flow.sample(x, d + r)
 		head_drop += flow.sample(x, d - r).r - wake.r
 		bypass += (flow.sample(x - r, d).a + flow.sample(x + r, d).a) * 0.5 - wake.a
+		# Water can only pass one side of a boulder resting on the canyon wall.
+		if absf(x) + r + 1.0 >= flow.half_width(d):
+			continue
+		open += 1
 		# Strong cross-currents can divert both streams to one side.
 		if flow.sample(x - 0.8 * r, d - 0.7 * r).b < 0 and flow.sample(x + 0.8 * r, d - 0.7 * r).b > 0:
 			split += 1
 	var count := flow.rocks.size()
 	check(count > 0 and blocked == count, "every boulder blocks water")
-	check(split > 0.8 * count, "approaching current splits around boulders")
+	check(open > 30 and split > 0.8 * open, "approaching current splits around boulders")
 	check(head_drop > 0.5 * count, "water piles up on the upstream faces")
 	check(bypass > 1.5 * count, "side currents outrun the sheltered wakes")
 
@@ -259,10 +264,10 @@ func _test_rapid_field(race: Rapids) -> void:
 		var energy := 0.0
 		for j in 20:
 			var z := -start - j * 0.5
-			var h := race.height(0, z)
+			var h := race._wave(0, -z)
 			# A flat pool can sit above or below the local mean level.
-			energy += pow(h - race.height(0, z - 0.5), 2)
-			difference += absf(h - race.height(0, z - 200))
+			energy += pow(h - race._wave(0, 0.5 - z), 2)
+			difference += absf(h - race._wave(0, 200 - z))
 		calm = minf(calm, energy)
 		rough = maxf(rough, energy)
 	check(rough > 0.5 and calm < 0.08, "rough stretches alternate with calm pools")
@@ -277,7 +282,7 @@ func _test_flat_water(flow: RiverFlow) -> void:
 	var rows := field.get_height()
 	var half := 2 * flow.cells_per_m # each window is four metres square
 	var middle := width / 2
-	var reach := 14 * flow.cells_per_m
+	var reach := 8 * flow.cells_per_m
 	var windows := 0
 	var flat := 0
 	for j in range(20 * flow.cells_per_m + half, rows - half, half):
@@ -341,14 +346,38 @@ func _roughness(levels: PackedFloat32Array, half: int) -> float:
 func _test_river_profile(race: Rapids) -> void:
 	var flow := race.flow
 	var largest_step := 0.0
-	var previous := race.to_global(Vector3(0, race.height(0, 0), 0)).y
+	var previous := race.height(0, 0)
 	for j in range(1, 15 * flow.cells_per_m + 1):
 		var z := -float(j) / flow.cells_per_m
-		var level := race.to_global(Vector3(0, race.height(0, z), z)).y
+		var level := race.height(0, z)
 		largest_step = maxf(largest_step, level - previous)
 		previous = level
 	check(largest_step < 0.05, "no hydraulic jump in the open launch pool")
-	check(race.global_basis.z.y > 0.0, "the rendered race descends downstream")
+	# Measure the drawn water, averaged across the paddling lanes.
+	var heights := PackedFloat32Array()
+	for d in range(0, int(Rapids.LENGTH) + 1, 5):
+		var sum := 0.0
+		for x in range(-3, 4):
+			sum += race.height(x, -d) / 7.0
+		heights.append(sum)
+	var least := INF
+	for i in range(6, heights.size()):
+		least = minf(least, heights[i - 6] - heights[i])
+	print("        falls %.1f m, at least %.2f m in every thirty" % [heights[0] - heights[-1], least])
+	check(heights[0] - heights[-1] > 40.0, "the river falls over 40 metres from start to finish")
+	check(least > 0.5, "every thirty-metre reach descends")
+	var widest := 0.0
+	for d in int(Rapids.LENGTH):
+		widest = maxf(widest, 2.0 * flow.half_width(d))
+	check(widest < 25.0, "the canyon stays narrow")
+	var canyon: Canyon = race.get_parent().find_children("*", "Node3D", false, false).filter(func(n): return n is Canyon).front()
+	var gap := 0.0
+	for d in range(0, 200, 7):
+		for side: float in [-1, 1]:
+			var bank := canyon._land.transform * canyon._bank(d, side, 0.0)
+			var edge := canyon.course_transform(side * flow.half_width(d), -d).origin
+			gap = maxf(gap, Vector2(bank.x - edge.x, bank.z - edge.z).length())
+	check(gap < 0.05, "the water meets the canyon walls around every bend")
 
 	# A wave can rise as a fast current slows. Across a whole reach, the
 	# flow-weighted total head (elevation plus kinetic head) should fall.
@@ -372,7 +401,7 @@ func _test_river_profile(race: Rapids) -> void:
 			var discharge := c.g * c.a
 			flux += discharge
 			energy_flux += discharge * (c.r + (c.b * c.b + c.a * c.a) / (2.0 * 9.81))
-		var fall := flow.grade * j / flow.cells_per_m
+		var fall := (flow.level(0) - flow.level(float(j) / flow.cells_per_m)) / RiverFlow.SURFACE_SCALE
 		var head := energy_flux / flux - fall
 		heads.append(head)
 		levels.append((surface / wet - fall) * RiverFlow.SURFACE_SCALE)

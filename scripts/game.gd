@@ -28,6 +28,7 @@ var water: Water
 var _river_frame := Node3D.new()
 var boat: Boat
 var scenery: Scenery
+var canyon: Canyon ## built the first time a race starts
 var rapids: Rapids
 var bot := Bot.new()
 
@@ -261,6 +262,8 @@ func _blend_water(weights: Vector4) -> void:
 	var realistic := weights.z
 	var detailed := realistic >= 0.5 ## at least half Realistic swaps in detail
 	scenery.set_realistic(detailed, water.turbulence)
+	if canyon:
+		canyon.set_realistic(detailed, water.turbulence)
 	boat.set_realistic(detailed)
 	if not rapids and rider.model.realistic != detailed:
 		rider.model.set_realistic(detailed, rider)
@@ -410,11 +413,15 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		hud.touch.slalom = false
 		rapids = Rapids.new()
 		_river_frame.add_child(rapids)
-		# Water, banks, craft and obstacles share the inclined solver plane.
-		# Apply the same vertical scale to its grade and its local waves.
-		_river_frame.rotation.x = -atan(rapids.flow.grade * RiverFlow.SURFACE_SCALE)
-		scenery.reset_route()
-		rapids.build(mode == "kayak", scenery)
+		if not canyon:
+			canyon = Canyon.new()
+			_river_frame.add_child(canyon)
+			canyon.build(rapids.flow)
+			canyon.set_realistic(_style_weights.z >= 0.5, water.turbulence)
+		scenery.hide()
+		canyon.show()
+		canyon.reset_route()
+		rapids.build(mode == "kayak", canyon)
 		water.set_rapids(rapids.flow)
 		rapids.gate.connect(_on_gate)
 		rapids.impact.connect(_on_rock)
@@ -423,7 +430,9 @@ func _start_ride(new_mode: String, gear := Rider.Gear.BOARD) -> void:
 		_cam_pos = Vector3(0, 3.3, 7)
 		_cam_look = Vector3(0, 0, -4)
 		return
-	_river_frame.rotation.x = 0.0
+	scenery.show()
+	if canyon:
+		canyon.hide()
 	water.set_rapids(null)
 	rider.model.set_realistic(_style_weights.z >= 0.5, rider)
 	if mode == "wake" and gear in [Rider.Gear.SKIS, Rider.Gear.SLALOM]:
@@ -724,7 +733,7 @@ func _race(dt: float) -> void:
 	if bot_override:
 		steer = rapids.auto_steer()
 		power = true
-	rapids.step(dt, steer, power, brace, scenery)
+	rapids.step(dt, steer, power, brace, canyon)
 	distance = rapids.distance
 	travel = distance
 	clock = fposmod(clock + dt, TAU * 10.0)
@@ -823,18 +832,21 @@ func _show_race(dt: float) -> void:
 	var eye := Vector3(pos.x * 0.96, 3.25 + pos.y * 0.32, 6.25)
 	if not rapids.kayak:
 		eye += Vector3(0, 0.8, 1.45)
+	# Follow the river over each drop. Stay clear of the water upstream.
+	eye.y += rapids.fall(eye.z) * 0.9
+	var ahead := rapids.fall(-9.0) * 0.6
 	_cam_pos = _cam_pos.lerp(eye, k)
-	_cam_look = _cam_look.lerp(Vector3(pos.x * 0.75, 0.16, -4.7), k)
+	_cam_look = _cam_look.lerp(Vector3(pos.x * 0.75, 0.16 + ahead, -4.7), k)
 	_shake = maxf(0, _shake - dt)
 	_camera.look_at_from_position(_cam_pos + Vector3.UP * sin(clock * 48) * _shake * 0.24, _cam_look)
 	_camera.fov = lerpf(_camera.fov, 55.0 + water_speed * 0.52, k)
 	_wake_light.position = _river_frame.transform * (pos + Vector3(0, 2, 1))
 	var shadow := Vector4(pos.x, pos.z, 0.72 if rapids.kayak else 1.58, 0.6)
-	water.align_rapids(scenery)
-	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, scenery.bank_frame())
+	water.align_rapids(canyon)
+	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, canyon.bank_frame())
 	if phase == Phase.PLAYING:
 		sfx.loops(0, rapids.intensity)
-		var info := "%d m left    %.1f s    %d/%d gates" % [ceili(Rapids.LENGTH - distance), rapids.elapsed, rapids.passed, Rapids.LANES.size()]
+		var info := "%d m left  %d m down  %.1f s  %d/%d" % [ceili(Rapids.LENGTH - distance), maxi(0, roundi(rapids.flow.level(distance) - rapids.flow.level(Rapids.LENGTH))), rapids.elapsed, rapids.passed, Rapids.LANES.size()]
 		hud.set_stats(score, info, combo)
 		hud.hint("A/D or arrows to steer. Hold Space to paddle or Shift to brace." if distance < 120 and not hud.touch.used else "")
 	_tune_resolution(dt)

@@ -12,7 +12,9 @@ uniform vec4 bank_frame;
 uniform bool rapids = false;
 uniform sampler2D rapid_field : filter_linear, repeat_disable;
 uniform sampler2D rapid_foam : filter_linear, repeat_disable;
-uniform vec4 rapid_rows[33];
+uniform vec4 rapid_rows[89];
+uniform sampler2D rapid_channel : filter_nearest, repeat_disable; // level, half width
+uniform float rapid_first;
 uniform float rapid_scale;
 uniform float rapid_height_scale;
 #ifdef REFRACTION
@@ -44,6 +46,7 @@ varying vec3 v_normal;
 varying vec3 v_pos;
 varying vec2 v_current;
 varying vec3 v_river; // river coordinates and depth
+varying float v_shore; // metres of open water to the canyon wall
 
 const int LANE = 20;
 const int COLS = 80;
@@ -63,40 +66,53 @@ float chop(vec2 p) {
 		+ 0.02 * sin(TAU_200 * (31.0 * p.x + 40.0 * p.y) + clock * 3.0);
 }
 
+// River level and half width, one texel per metre.
+vec2 channel(float downstream) {
+	float at = clamp(downstream - rapid_first, 0.0, float(textureSize(rapid_channel, 0).x) - 1.001);
+	int i = int(at);
+	return mix(texelFetch(rapid_channel, ivec2(i, 0), 0).rg, texelFetch(rapid_channel, ivec2(i + 1, 0), 0).rg, fract(at));
+}
+
 void vertex() {
 	vec3 p = VERTEX;
 	v_current = vec2(0.0);
 	v_river = vec3(0.0);
 	if (rapids) {
-		// Move the dense part of the wake mesh upstream into the race line.
-		p.z -= 22.0;
-		p.z -= max(0.0, -p.z - 16.0) * 1.8;
+		float downstream = travel - p.z;
+		vec2 section = channel(downstream);
+		// Tuck the edge of the strip under the banks.
+		p.x = clamp(p.x, -section.y - 1.6, section.y + 1.6);
 		// The hull uses this same map. The downstream axis points along -Z.
-		vec2 texel = 1.0 / vec2(textureSize(rapid_field, 0));
-		vec2 uv = vec2(0.5, 0.5 * texel.y) + vec2(p.x, travel - p.z) * rapid_scale * texel;
+		vec2 size = vec2(textureSize(rapid_field, 0));
+		vec2 texel = 1.0 / size;
+		vec2 uv = vec2(0.5, 0.5 * texel.y) + vec2(p.x, downstream) * rapid_scale * texel;
 		vec4 sample_flow = textureLod(rapid_field, uv, 0.0);
-		float weight = (1.0 - smoothstep(28.0, 70.0, length(p.xz)))
-			* (1.0 - smoothstep(16.0, 20.0, abs(p.x)));
-		p.y = sample_flow.r * weight * rapid_height_scale;
-		v_river = vec3(p.x, p.z - travel, mix(5.0, sample_flow.g, weight));
-		v_current = vec2(sample_flow.b, -sample_flow.a) * weight;
-		v_foam = textureLod(rapid_foam, uv, 0.0).r * weight;
+		// Waves fade before the rows grow too far apart to draw them. The
+		// river's own fall never fades, so every drop ahead stays visible.
+		float end = (size.y - 1.0) / rapid_scale;
+		float solved = 1.0 - smoothstep(end - 20.0, end, downstream);
+		float weight = (1.0 - smoothstep(70.0, 150.0, -p.z)) * solved;
+		float wave = sample_flow.r * weight * rapid_height_scale;
+		v_river = vec3(p.x, -downstream, mix(5.0, sample_flow.g, solved));
+		v_shore = section.y - abs(p.x);
+		v_current = vec2(sample_flow.b, -sample_flow.a) * solved;
+		v_foam = solved;
 		vec2 dx = vec2(texel.x, 0.0);
 		vec2 dz = vec2(0.0, -texel.y);
 		vec2 slope = vec2(textureLod(rapid_field, uv + dx, 0.0).r - textureLod(rapid_field, uv - dx, 0.0).r,
 			textureLod(rapid_field, uv + dz, 0.0).r - textureLod(rapid_field, uv - dz, 0.0).r) * (0.5 * rapid_scale * weight * rapid_height_scale);
+		slope.y += 0.5 * (channel(downstream - 1.0).x - channel(downstream + 1.0).x);
+		p.y = section.x - channel(travel).x + wave;
 		// Carry the bed, breaking fronts and velocities around each bend.
-		// The flat skirt continues beyond the simulated channel.
-		float row = clamp(-p.z * 0.5, 0.0, 32.0);
-		int k = min(int(row), 31);
+		float row = clamp((16.0 - p.z) * 0.25, 0.0, 87.999);
+		int k = int(row);
 		vec4 frame = mix(rapid_rows[k], rapid_rows[k + 1], row - float(k));
-		vec2 right = frame.zw;
-		vec2 offset = frame.xy + clamp(p.x, -20.0, 20.0) * (right - vec2(1.0, 0.0));
-		p.xz += offset * (1.0 - smoothstep(64.0, 200.0, -p.z));
+		vec2 right = normalize(frame.zw);
+		p.xz = frame.xy + p.x * right;
 		slope = right * slope.x + vec2(-right.y, right.x) * slope.y;
 		v_pos = p;
-		v_h = p.y;
-		v_wave = p.y * 3.0;
+		v_h = wave;
+		v_wave = wave * 3.0;
 		v_normal = normalize(vec3(-slope.x, 1.0, -slope.y));
 		VERTEX = p;
 		NORMAL = v_normal;
@@ -170,6 +186,9 @@ vec3 whitewater(vec2 w) {
 	float grain = texture(turbulence, w * 1.36 + swirl * 0.09 + vec2(t, -4.0*t)).r;
 	float churn = (wash - 0.5) * 0.95 + (threads - 0.5) * 0.61;
 	if (rapids) {
+		// Sample breaking water per pixel, so white drops show from far upstream.
+		vec2 grid = vec2(textureSize(rapid_foam, 0));
+		float broken = v_foam * texture(rapid_foam, vec2(0.5, 0.5 / grid.y) + vec2(v_river.x, -v_river.y) * rapid_scale / grid).r;
 		// Two overlapping advection cycles keep foam travelling with the
 		// local current without stretching textures indefinitely.
 		float phase_a = fract(t * 80.0);
@@ -182,9 +201,9 @@ vec3 whitewater(vec2 w) {
 		float trail = (1.0 - smoothstep(0.0, 0.62, abs(gap + churn * 0.7)))
 			* smoothstep(-0.9, 0.3, behind) * (1.0 - smoothstep(1.0, 6.5, behind));
 		float breakup = (bubbles - 0.5) * 1.35 + (grain - 0.5) * 0.7 + churn * 0.58;
-		float air = clamp(v_foam * (0.59 + breakup) + 0.72 * trail, 0.0, 1.0);
+		float air = clamp(broken * (0.59 + breakup) + 0.72 * trail, 0.0, 1.0);
 		float froth = smoothstep(0.27, 0.80, air + breakup * 0.36) * smoothstep(0.03, 0.23, air);
-		return vec3(air, froth, v_foam);
+		return vec3(air, froth, broken);
 	}
 	float ridge = smoothstep(0.58, 1.02, v_wave + churn * 0.56)
 		* smoothstep(0.45, 1.45, side) * smoothstep(3.0, 9.0, aft);
@@ -382,7 +401,7 @@ vec3 night_water(vec2 w, float shore, vec3 foam) {
 void fragment() {
 	vec2 w = rapids ? v_river.xy : vec2(v_pos.x, v_pos.z - travel);
 	float dist = length(v_pos.xz - vec2(0.0, 24.0));
-	float shore = bank_distance();
+	float shore = rapids ? v_shore : bank_distance();
 	vec3 col = vec3(0.0);
 	vec3 foam = whitewater(w);
 	// Sum the active styles by weight; the blend weights are per-frame

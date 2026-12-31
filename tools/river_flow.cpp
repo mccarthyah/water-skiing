@@ -1,6 +1,7 @@
 // Offline 2D shallow-water solver for the fixed whitewater course.
 // Build and run through bake_rapids.gd. Coordinates are right and downstream,
-// in metres, measured along the river. The mean downhill grade is a body force.
+// in metres, measured along the river. The downhill grade of each row is a body
+// force, so elevations are relative to the falling river level.
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -9,7 +10,7 @@
 
 using namespace std;
 constexpr float g = 9.81f;
-constexpr float inlet_speed = 3.8f, discharge = 5.6f; // m/s and m²/s per metre of width
+constexpr float inlet_speed = 3.5f, discharge = 4.5f; // m/s and m²/s per metre of width
 
 struct Cell {
     float bed, h, u, v;
@@ -51,8 +52,10 @@ int main(int argc, char **argv) {
     if (argc != 3) return 1;
     ifstream input(argv[1]);
     int w, n;
-    float dx, grade;
-    if (!(input >> w >> n >> dx >> grade) || w < 3 || n < 3 || dx <= 0 || grade <= 0) return 1;
+    float dx;
+    if (!(input >> w >> n >> dx) || w < 3 || n < 3 || dx <= 0) return 1;
+    vector<float> grade(n);
+    for (auto &s : grade) if (!(input >> s) || s < 0) return 1;
     vector<Cell> water(w*n);
     vector<Change> delta(w*n);
     for (auto &c : water) {
@@ -68,7 +71,7 @@ int main(int argc, char **argv) {
     Cell wall{0, 0, 0, 0, true};
     // Feed the course from a uniform, subcritical approach. Balance the
     // bed slope with friction at the inlet depth and prescribed discharge.
-    float inlet_drag = g*grade*water[0].h / sq(discharge / water[0].h);
+    float inlet_drag = g*grade[0]*water[w/2].h / sq(discharge / water[w/2].h);
     vector<float> approach(n);
     for (int j = 0; j < n; ++j) {
         float t = ramp((j*dx - 7.f)/12.f);
@@ -112,10 +115,10 @@ int main(int argc, char **argv) {
                 continue;
             }
             float u = (c.h*c.u + dt/dx * delta[k].x) / h;
-            float v = (c.h*c.v + dt/dx * delta[k].y) / h + g*grade*dt;
+            float v = (c.h*c.v + dt/dx * delta[k].y) / h + g*grade[k/w]*dt;
             // Shallow sheets feel more drag from exposed bed roughness.
             // At depth the submerged cobbles contribute much less.
-            float roughness = 0.012f + 0.053f/(1.f + sq(sq(h/1.12f)));
+            float roughness = 0.04f + 0.053f/(1.f + sq(sq(h/1.12f)));
             float drag = roughness + approach[k/w]*(inlet_drag - roughness);
             float damping = 1.f + dt*drag*sqrt(u*u + v*v)/h;
             c.h = h;
@@ -129,7 +132,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    // A single datum on the inclined river plane preserves the head
+    // A single datum relative to the river profile preserves the head
     // difference between reaches. Never re-level individual sections.
     vector<float> elevation(w*n);
     double sum_stage = 0;

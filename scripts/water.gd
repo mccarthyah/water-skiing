@@ -18,6 +18,8 @@ var _front := 0
 var _seen := -1
 var _reflection: SubViewport
 var _mirror: Camera3D
+var _lake: Mesh
+var _river: Mesh
 
 
 func setup(waves: WaveField, banks: Texture2D) -> void:
@@ -55,6 +57,7 @@ func setup(waves: WaveField, banks: Texture2D) -> void:
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	am.custom_aabb = AABB(Vector3(-600, -3, -700), Vector3(1200, 6, 800))
 	mesh = am
+	_lake = am
 
 	_mat.shader = OPAQUE
 	_mat.set_shader_parameter("banks", banks)
@@ -100,9 +103,41 @@ func set_sun(dir: Vector3, color: Color) -> void:
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
 
+## A long strip for the canyon. The shader clamps its edges to the banks, and
+## rows stretch with distance to keep the drops ahead in view.
+func _river_mesh() -> Mesh:
+	var zs := PackedFloat32Array()
+	var z := 14.0
+	while z > -330.0:
+		zs.append(z)
+		z -= 0.4 if z > -28.0 else 0.7 if z > -70.0 else 1.5 if z > -150.0 else 5.0
+	const COLS := 59
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for j in zs.size():
+		for i in COLS:
+			verts.append(Vector3((i - COLS / 2) * 0.5, 0, zs[j]))
+			if j and i:
+				var k := j * COLS + i
+				idx.append_array(PackedInt32Array([k - COLS - 1, k - 1, k - COLS, k - COLS, k - 1, k]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var strip := ArrayMesh.new()
+	strip.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	strip.custom_aabb = AABB(Vector3(-300, -60, -340), Vector3(600, 70, 360))
+	return strip
+
+
 func set_rapids(flow: RiverFlow) -> void:
-	_mat.set_shader_parameter("sun_dir", global_basis.inverse() * _sun)
+	mesh = _lake
 	if flow:
+		if not _river:
+			_river = _river_mesh()
+		mesh = _river
+		_mat.set_shader_parameter("rapid_channel", ImageTexture.create_from_image(flow.channel()))
+		_mat.set_shader_parameter("rapid_first", float(RiverFlow.FIRST))
 		_mat.set_shader_parameter("rapid_field", ImageTexture.create_from_image(flow.field))
 		_mat.set_shader_parameter("rapid_foam", ImageTexture.create_from_image(flow.foam))
 		_mat.set_shader_parameter("rapid_scale", float(flow.cells_per_m))
@@ -111,16 +146,14 @@ func set_rapids(flow: RiverFlow) -> void:
 	spray.visible = flow == null
 
 
-## Use the exact same moving frame as the rocks. Each row describes the
-## centre offset and lateral axis every two metres ahead of the paddler.
-func align_rapids(scenery: Scenery) -> void:
+## Use the exact same moving frame as the rocks. Each row describes the centre
+## and lateral axis every four metres, from 16 m upstream of the paddler.
+func align_rapids(canyon: Canyon) -> void:
 	var rows := PackedVector4Array()
-	rows.resize(33)
+	rows.resize(89)
 	for i in rows.size():
-		var z := -2.0 * i
-		var pose := scenery.course_transform(0, z)
-		var axis := scenery.course_transform(1, z).origin - pose.origin
-		rows[i] = Vector4(pose.origin.x, pose.origin.z - z, axis.x, axis.z)
+		var pose := canyon.course_transform(0, 16.0 - 4.0 * i)
+		rows[i] = Vector4(pose.origin.x, pose.origin.z, pose.basis.x.x, pose.basis.x.z)
 	_mat.set_shader_parameter("rapid_rows", rows)
 
 
@@ -161,7 +194,7 @@ func _sync_reflection(camera: Camera3D) -> void:
 	var size := vp.get_visible_rect().size
 	_reflection.size = Vector2i(448, roundi(448.0 * size.y / size.x))
 	_mirror.fov = camera.fov
-	# Mirror across the river plane, including the whitewater grade.
+	# Mirror across the level water plane.
 	var up := global_basis.y
 	var pos := camera.global_position.bounce(up)
 	var forward := (-camera.global_basis.z).bounce(up)

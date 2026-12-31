@@ -5,14 +5,14 @@ extends Node3D
 signal gate(cleared: bool)
 signal impact(braced: bool)
 
-const LANES := [0, -4, 3, 6, -2, -6, 2, 5, -3, 4, 0, -6, 3, -4, -1, 6, 0]
+const LANES := [0.0, -2.4, 2.0, 3.6, -1.2, -3.6, 1.2, 3.0, -2.0, 2.4, 0.0, -3.6, 2.0, -2.4, -0.6, 3.6, 0.0]
 const SPACING := 40.0
 const LENGTH := 18 * SPACING
 const GATE_RADIUS := 3.2
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
-const RAPID_SPEED := 5.4
-const DRIFT_FACTOR := 0.89 # Keep average free drift near 3.6 m/s.
+const RAPID_SPEED := 6.0
+const DRIFT_FACTOR := 0.785 # Keep average free drift near 3.6 m/s.
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
@@ -32,7 +32,7 @@ func time_bonus() -> int:
 	return maxi(0, roundi((120.0 - elapsed) * 25))
 
 
-func build(solo: bool, scenery: Scenery) -> void:
+func build(solo: bool, canyon: Canyon) -> void:
 	kayak = solo
 	add_child(craft)
 	craft.build(kayak)
@@ -47,7 +47,7 @@ func build(solo: bool, scenery: Scenery) -> void:
 			pair.add_child(post)
 	for rock in flow.rocks:
 		_feature("rock", rock_mesh, rock.x, rock.y, rock.z)
-	_feature("finish", _poles(13.0), 0.0, LENGTH)
+	_feature("finish", _poles(flow.half_width(LENGTH) - 1.0), 0.0, LENGTH)
 	for side: float in [-1, 1]:
 		var p := CPUParticles3D.new()
 		p.amount = 64
@@ -60,7 +60,12 @@ func build(solo: bool, scenery: Scenery) -> void:
 		p.position = Vector3(side * (0.34 if kayak else 1.05), 0.13, -0.48 if kayak else -0.94)
 		craft.add_child(p)
 		_spray.append(p)
-	_update_features(scenery)
+	_update_features(canyon)
+
+
+## Mean height of the river at z compared with the paddler's position.
+func fall(z: float) -> float:
+	return flow.level(distance - z) - flow.level(distance)
 
 
 func _feature(kind: String, mesh: Mesh, x: float, at: float, radius := 1.0) -> MeshInstance3D:
@@ -73,9 +78,9 @@ func _feature(kind: String, mesh: Mesh, x: float, at: float, radius := 1.0) -> M
 	var level := 0.0
 	if kind == "rock":
 		var edge := radius + 0.5
-		level = 0.5 * (height(x, -at + edge) + height(x, -at - edge))
+		level = 0.5 * (_wave(x, at - edge) + _wave(x, at + edge))
 	elif kind == "finish":
-		level = height(x, -at)
+		level = _wave(x, at)
 	_features.append({"kind": kind, "node": node, "x": x, "at": at, "radius": radius,
 		"level": level, "done": false})
 	return node
@@ -99,7 +104,8 @@ func _poles(half_width: float, single_side := 0.0) -> Mesh:
 				m.rail(Vector3(x + side * 0.85, 3.17 + sign_y * 0.23, 0.05),
 					Vector3(x + side * 0.43, 3.17, 0.05), 0.072, Color.WHITE)
 	if finish:
-		for j in 40:
+		var checks := roundi(2.0 * half_width / 0.65)
+		for j in checks:
 			for k in 2:
 				m.box(Vector3(-half_width + (j + 0.5) * 0.65, 3.86 + k * 0.65, 0),
 					Vector3(0.65, 0.65, 0.09), Color.WHITE if (j + k) % 2 else Color("102035"))
@@ -122,7 +128,13 @@ func _boulder() -> Mesh:
 
 
 func height(x: float, z: float) -> float:
-	return flow.sample(x, distance - z).r * RiverFlow.SURFACE_SCALE
+	return fall(z) + _wave(x, distance - z)
+
+
+## Water height above the mean river level. The waves end with the solved field.
+func _wave(x: float, at: float) -> float:
+	var end := (flow.field.get_height() - 1.0) / flow.cells_per_m
+	return flow.sample(x, at).r * RiverFlow.SURFACE_SCALE * (1.0 - smoothstep(end - 20.0, end, at))
 
 
 ## Aim along the gap between successive rock formations, looking ahead
@@ -134,7 +146,7 @@ func auto_steer() -> float:
 	return clampf((goal - craft.position.x) * 0.55, -1, 1)
 
 
-func step(dt: float, steer: float, power: bool, brace: bool, scenery: Scenery) -> void:
+func step(dt: float, steer: float, power: bool, brace: bool, canyon: Canyon) -> void:
 	elapsed += dt
 	power = power and not brace
 	var water := flow.sample(craft.position.x, distance)
@@ -146,18 +158,24 @@ func step(dt: float, steer: float, power: bool, brace: bool, scenery: Scenery) -
 	var target := current * 0.58 if brace else current + thrust
 	speed = lerpf(speed, target, 1.0 - exp(-dt * 1.85))
 	distance += speed * dt
-	scenery.advance(dt, speed)
+	canyon.advance(dt, speed)
 	# Cross-currents and inertia move the hull even after the paddle comes up.
-	var drift := water.b + 0.24 * scenery.turn_acceleration
+	var drift := water.b + 0.24 * canyon.turn_acceleration
 	var turn_speed := (7.6 if kayak else 6.2) * lerpf(0.65, 1.0, smoothstep(3.5, 8.0, speed))
 	var goal := steer * turn_speed + drift * (0.15 if brace else 1.0)
 	var response := (5.6 if kayak else 3.2) * (1.7 if brace else 1.0)
 	_lateral = lerpf(_lateral, goal, 1.0 - exp(-dt * response))
-	craft.position.x = clampf(craft.position.x + _lateral * dt, -11.0, 11.0)
-	_update_features(scenery)
+	var reach := _reach()
+	craft.position.x = clampf(craft.position.x + _lateral * dt, -reach, reach)
+	_update_features(canyon)
 	_check_passage(brace)
 	_float_hull(dt, brace)
 	craft.stroke(dt, power, brace, steer)
+
+
+## Keep the hull off the canyon walls.
+func _reach() -> float:
+	return flow.half_width(distance) - (0.6 if kayak else 1.3)
 
 
 func _float_hull(dt: float, brace: bool) -> void:
@@ -199,7 +217,7 @@ func _check_passage(brace: bool) -> void:
 			if dx * dx + dz * dz >= radius * radius:
 				continue
 			var side := 1.0 if dx >= 0 else -1.0
-			craft.position.x = clampf(item.x + side * sqrt(radius * radius - dz * dz), -11, 11)
+			craft.position.x = clampf(item.x + side * sqrt(radius * radius - dz * dz), -_reach(), _reach())
 			if item.done:
 				continue
 			item.done = true
@@ -209,15 +227,20 @@ func _check_passage(brace: bool) -> void:
 			impact.emit(brace)
 
 
-func _update_features(scenery: Scenery) -> void:
+## Matches the distance fade in water_surface.gdshaderinc.
+func _near(z: float) -> float:
+	return 1.0 - smoothstep(70.0, 150.0, -z)
+
+
+func _update_features(canyon: Canyon) -> void:
 	for item in _features:
 		var z: float = distance - item.at
 		var node: MeshInstance3D = item.node
-		node.visible = z > -145.0 and z < 4.5
+		node.visible = z > -240.0 and z < 9.0
 		if not node.visible:
 			continue
-		var pose := scenery.course_transform(item.x, z)
-		pose.origin.y = item.level * (1.0 - smoothstep(28, 70, Vector2(item.x, z).length()))
+		var pose := canyon.course_transform(item.x, z)
+		pose.origin.y = fall(z) + item.level * _near(z)
 		if item.kind == "rock":
 			pose.basis = pose.basis.rotated(Vector3.UP, item.at).scaled(Vector3.ONE * item.radius)
 		elif item.kind == "gate":
@@ -225,7 +248,6 @@ func _update_features(scenery: Scenery) -> void:
 			for i in 2:
 				var dx := (2 * i - 1) * GATE_RADIUS
 				var x: float = item.x + dx
-				var weight := 1.0 - smoothstep(28, 70, Vector2(x, z).length())
 				var post := node.get_child(i) as MeshInstance3D
-				post.position = Vector3(dx, height(x, z) * weight, 0)
+				post.position = Vector3(dx, _wave(x, item.at) * _near(z), 0)
 		node.transform = pose

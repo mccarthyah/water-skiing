@@ -42,7 +42,7 @@ to the inflatable, so the rider holds both side grips throughout the ride.
 Choose **Whitewater** from the main menu. Both races follow the same bends.
 The raft rolls less and takes longer to turn. The kayak accelerates to a
 higher speed and turns quickly. Both craft launch at 3.6 m/s. Without paddling,
-the current carries you at up to 5.4 m/s. Look for slower water behind rocks
+the current carries you at up to 6 m/s and is fastest down the drops. Look for slower water behind rocks
 and faster streams along their sides. Brace to slow down, reduce sideways
 drift and soften collisions.
 
@@ -73,25 +73,31 @@ Let go of the stick before landing and the rider lines up the board.
 
 ### Whitewater flow
 
-The central 40 m of the race channel has a simulated bed with a winding deep
-channel, shallow shelves, gravel bars and submerged ledges. The bed
-stays uneven in the deep reaches to break up flat, glassy water. On a 0.5 m grid,
-`tools/river_flow.cpp` solves the two-dimensional shallow-water equations
-with a downhill grade and solid boundaries at the race rocks. The launch
-uses a uniform approach flow with bottom drag balancing gravity. Farther
-downstream, shallow water experiences more drag from bed roughness. A fast
-stream can slow and deepen in a hydraulic jump. Compression, shear and
-steep wave fronts generate foam that the current carries downstream.
+The races run down their own canyon, 14 to 23 m wide, which falls about 52 m
+from start to finish. A drop leads into each gate, with gentler water below
+it. The banks, trees and mountains stay upright and level, so you can see the
+river fall away between them. The tow rides keep the wide lake-like river.
+
+The canyon has a simulated bed with a winding deep channel, shallow margins,
+gravel bars and ledges. The bed stays uneven in the gentler reaches to break
+up flat, glassy water. On a 0.5 m grid, `tools/river_flow.cpp` solves the
+two-dimensional shallow-water equations with the local downhill grade and
+solid boundaries at the canyon walls and race rocks. The launch uses a
+uniform approach flow with bottom drag balancing gravity. Farther downstream,
+shallow water experiences more drag from bed roughness. A fast stream can slow
+and deepen in a hydraulic jump. Compression, shear and steep wave fronts
+generate foam that the current carries downstream.
 
 The fixed course is simulated offline. `assets/rapids.res` stores the rocks,
-water depth, height relative to one inclined plane, both components of
-velocity and foam. The game bends that map along the course. The banks,
-rocks and boats share the downhill grade. The grade and wave heights are
-both scaled to 65% for display, preserving the direction of slopes. The
-current pushes the craft forward and sideways. Paddling and collisions
-affect the craft without changing the stored river flow.
+the river's level and width at each metre, water depth, wave height relative
+to that level, both components of velocity and foam. `scripts/canyon.gd`
+builds the banks from the same level and width, and the game bends the map
+along the course. The fall and wave heights are both scaled to 55% for
+display, preserving the direction of slopes. The current pushes the craft
+forward and sideways. Paddling and collisions affect the craft without
+changing the stored river flow.
 
-To change the bed or rock layout, edit `tools/bake_rapids.gd` and rebuild
+To change the descent, width, bed or rock layout, edit `tools/bake_rapids.gd` and rebuild
 the resource from the project root after importing the project in Godot.
 Create the `build` directory first if needed. On Windows the compiler
 output should be `build/river_flow.exe`.
