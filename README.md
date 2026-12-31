@@ -75,7 +75,8 @@ Let go of the stick before landing and the rider lines up the board.
 
 The races run down their own canyon, 14 to 23 m wide, which falls about 52 m
 from start to finish. A drop leads into each gate, with gentler water below
-it. The shores are bare rock and boulders, with pines higher up. The land stays
+it. Broken rock is piled along both shores and into the water, with pines
+higher up, and 182 boulders stand in the river. The land stays
 level, so you can see the river fall away between the walls. The tow rides keep the wide lake-like river.
 
 The canyon has a simulated bed with a winding deep channel, shallow margins,

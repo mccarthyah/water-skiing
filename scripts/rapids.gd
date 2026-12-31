@@ -12,7 +12,7 @@ const GATE_RADIUS := 3.2
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 6.0
-const DRIFT_FACTOR := 0.92 # Keep average free drift near 3.6 m/s.
+const DRIFT_FACTOR := 0.88 # Keep average free drift near 3.6 m/s.
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
@@ -39,15 +39,16 @@ func build(solo: bool, canyon: Canyon) -> void:
 	craft.build(kayak)
 	craft.position.y = height(0, 0) + 0.069
 	var posts := [_poles(0.0, -1.0), _poles(0.0, 1.0)]
-	var rock_mesh := _boulder()
+	var boulders := _boulders()
 	for i in LANES.size():
 		var pair := _feature("gate", null, LANES[i], (i + 1) * SPACING)
 		for mesh in posts:
 			var post := MeshInstance3D.new()
 			post.mesh = mesh
 			pair.add_child(post)
-	for rock in flow.rocks:
-		_feature("rock", rock_mesh, rock.x, rock.y, rock.z)
+	for i in flow.rocks.size():
+		var rock := flow.rocks[i]
+		_feature("rock", boulders[i % boulders.size()], rock.x, rock.y, rock.z)
 	_feature("finish", _poles(flow.half_width(LENGTH) - 1.0), 0.0, LENGTH)
 	for side: float in [-1, 1]:
 		var p := CPUParticles3D.new()
@@ -116,16 +117,16 @@ func _poles(half_width: float, single_side := 0.0) -> Mesh:
 	return mesh
 
 
-func _boulder() -> Mesh:
-	var m := ModelMesh.new()
-	var stone := Toon.ball(1.0)
-	stone.radial_segments = 7
-	stone.rings = 4
-	m.add(Toon.tube(1.05, 0.94, 1.4, 10), Color("313f4c"), Vector3(0, -0.75, 0))
-	m.add(stone, Color("495666"), Vector3(0, -0.04, 0), Basis.from_euler(Vector3(-0.19, 0, 0.24)).scaled(Vector3(1, 0.89, 0.83)))
-	m.add(stone, Color("74838b"), Vector3(0.53, -0.05, 0.33), Basis.from_scale(Vector3(0.61, 0.58, 0.7)))
-	m.add(stone, Color("293747"), Vector3(-0.54, -0.04, -0.38), Basis.from_scale(Vector3(0.65, 0.51, 0.73)))
-	return m.bake()
+## A few blocks of the same broken rock that lines the shores.
+func _boulders() -> Array[Mesh]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var shapes: Array[Mesh] = []
+	for color in [Color("5a636b"), Color("686560"), Color("4e565e")]:
+		var mesh := Canyon._rock(rng, 1)
+		mesh.surface_set_material(0, Toon.mat(color, false))
+		shapes.append(mesh)
+	return shapes
 
 
 func height(x: float, z: float) -> float:
@@ -185,9 +186,9 @@ func step(dt: float, steer: float, power: bool, brace: bool, canyon: Canyon) -> 
 	craft.stroke(dt, power, brace, steer)
 
 
-## Keep the hull off the canyon walls.
+## Keep the hull off the rocks piled along the shore.
 func _reach() -> float:
-	return flow.half_width(distance) - (0.6 if kayak else 1.3)
+	return flow.half_width(distance) - (1.3 if kayak else 2.0)
 
 
 func _float_hull(dt: float, brace: bool) -> void:
@@ -254,7 +255,8 @@ func _update_features(canyon: Canyon) -> void:
 		var pose := canyon.course_transform(item.x, z)
 		pose.origin.y = fall(z) + item.level * _near(z)
 		if item.kind == "rock":
-			pose.basis = pose.basis.rotated(Vector3.UP, item.at).scaled(Vector3.ONE * item.radius)
+			pose.basis = pose.basis.rotated(Vector3.UP, item.at).scaled(Vector3(1.2, 1.15, 1.2) * item.radius)
+			pose.origin.y += 0.2 * item.radius # stand clear of the waves
 		elif item.kind == "gate":
 			# The buoys can sit on opposite sides of a standing wave.
 			for i in 2:

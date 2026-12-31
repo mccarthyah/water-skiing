@@ -99,14 +99,14 @@ func _line(d: float) -> float:
 func _rocks(data: Resource) -> PackedVector3Array:
 	var rocks := PackedVector3Array()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 483
+	rng.seed = 493
 	for leg in Rapids.LANES.size():
 		var placed := 0
-		for attempt in 400:
-			if placed == 6:
+		for attempt in 900:
+			if placed == 11:
 				break
-			var d := leg * Rapids.SPACING + rng.randf_range(12.0, 44.0)
-			var r := rng.randf_range(0.75, 1.55)
+			var d := leg * Rapids.SPACING + rng.randf_range(8.0, 48.0)
+			var r := rng.randf_range(0.8, 1.6)
 			var x: float = rng.randf_range(-1.0, 1.0) * (data.half_width(d) + 0.3)
 			var clear := absf(x - _line(d)) > r + 2.1 and d < Rapids.LENGTH - 8.0
 			for gate in Rapids.LANES.size():
@@ -115,14 +115,19 @@ func _rocks(data: Resource) -> PackedVector3Array:
 					clear = clear and post.distance_to(Vector2(x, d)) > r + 0.9
 			var blocked := 2.0 * r
 			for other in rocks:
-				clear = clear and Vector2(other.x, other.y).distance_to(Vector2(x, d)) > r + other.z + 1.6
+				clear = clear and Vector2(other.x, other.y).distance_to(Vector2(x, d)) > r + other.z + 1.3
 				if absf(other.y - d) < r + other.z + 1.0:
 					blocked += 2.0 * other.z
-			clear = clear and blocked < 0.62 * data.half_width(d)
+			clear = clear and blocked < 0.55 * data.half_width(d)
 			if clear:
 				rocks.append(Vector3(x, d, r))
 				placed += 1
-	return rocks
+	# Keep the launch pool calm, without a bow wave across it.
+	var kept := PackedVector3Array()
+	for rock in rocks:
+		if rock.y > 22.0:
+			kept.append(rock)
+	return kept
 
 
 func _riverbed(data: Resource) -> PackedFloat32Array:
@@ -134,7 +139,7 @@ func _riverbed(data: Resource) -> PackedFloat32Array:
 	noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 	for j in ROWS:
 		var d := float(j) / SCALE
-		var entry := smoothstep(7.0, 24.0, d)
+		var entry := smoothstep(13.0, 27.0, d)
 		var wide: float = data.half_width(d)
 		var channel := 2.0 * sin(0.052 * d)
 		for i in WIDTH:
