@@ -101,7 +101,10 @@ func _riverbed(rocks: PackedVector3Array) -> PackedFloat32Array:
 			var shelf := 0.52 * smoothstep(11.0, 21.0, absf(x - channel))
 			var bar := noise.get_noise_2d(0.078 * x, 0.053 * d)
 			var ledge := noise.get_noise_2d(0.2 * x, 0.32 * d)
-			var relief := shelf + 0.39 * bar + 0.51 * shoal * ledge + 0.44 * (shoal - 0.6)
+			# Keep the bed rough in the deep reaches between shoals too. Slow
+			# water over a smooth bed settles into flat, glassy shelves.
+			var rough := 0.65 * lerpf(0.7, 1.0, shoal) * ledge
+			var relief := shelf + 0.39 * bar + rough + 0.25 * (shoal - 0.6)
 			bed[j * WIDTH + i] = -1.55 + entry * relief
 	# Short, angled rock shelves lift the flow into wave trains between
 	# clusters. Leave breaks along the course for quieter recovery pools.
@@ -135,4 +138,4 @@ func _raise_sill(bed: PackedFloat32Array, x: float, d: float, skew: float) -> vo
 			var span := 1.0 - smoothstep(2.0, 8.0, absf(across))
 			var ridge := 1.0 - smoothstep(0.0, 2.6 if along < 0 else 1.3, absf(along))
 			var k := j * WIDTH + i
-			bed[k] = minf(-0.25, bed[k] + 0.88 * span * ridge)
+			bed[k] = minf(-0.25, bed[k] + 0.3 * span * ridge)

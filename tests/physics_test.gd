@@ -228,6 +228,7 @@ func _test_whitewater(game: Game) -> void:
 func _test_rapid_field(race: Rapids) -> void:
 	var flow := race.flow
 	_test_river_profile(race)
+	_test_flat_water(flow)
 	var blocked := 0
 	var split := 0
 	var head_drop := 0.0
@@ -266,6 +267,75 @@ func _test_rapid_field(race: Rapids) -> void:
 		rough = maxf(rough, energy)
 	check(rough > 0.5 and calm < 0.08, "rough stretches alternate with calm pools")
 	check(difference / 1000 > 0.08, "rapids do not repeat every 200 metres")
+
+
+## Look for glassy shelves in the race lanes, and for level plates left
+## inside the boulders where the surface has no solution of its own.
+func _test_flat_water(flow: RiverFlow) -> void:
+	var field := flow.field
+	var width := field.get_width()
+	var rows := field.get_height()
+	var half := 2 * flow.cells_per_m # each window is four metres square
+	var middle := width / 2
+	var reach := 14 * flow.cells_per_m
+	var windows := 0
+	var flat := 0
+	for j in range(20 * flow.cells_per_m + half, rows - half, half):
+		for i in range(middle - reach + half, middle + reach - half + 1, half):
+			var wet := true
+			var levels := PackedFloat32Array()
+			var bubbles := 0.0
+			for q in range(-half, half + 1):
+				for p in range(-half, half + 1):
+					var c := field.get_pixel(i + p, j + q)
+					wet = wet and c.g > 0.0
+					levels.append(c.r * RiverFlow.SURFACE_SCALE)
+					bubbles += flow.foam.get_pixel(i + p, j + q).r
+			if not wet:
+				continue
+			windows += 1
+			flat += int(_roughness(levels, half) < 0.03 and bubbles / levels.size() < 0.1)
+	print("        flat water %.1f%%" % (100.0 * flat / windows))
+	check(flat < 0.1 * windows, "few glassy shelves between the rapids")
+
+	var worst := 0.0
+	for rock in flow.rocks:
+		var col := middle + roundi(rock.x * flow.cells_per_m)
+		var row := roundi(rock.y * flow.cells_per_m)
+		var span := ceili((rock.z + 1.0) * flow.cells_per_m)
+		var low := INF
+		var high := -INF
+		var inside := PackedFloat32Array()
+		for j in range(maxi(row - span, 0), mini(row + span + 1, rows)):
+			for i in range(maxi(col - span, 0), mini(col + span + 1, width)):
+				var c := field.get_pixel(i, j)
+				if c.g > 0.0:
+					low = minf(low, c.r)
+					high = maxf(high, c.r)
+				elif Vector2(i - col, j - row).length() <= rock.z * flow.cells_per_m:
+					inside.append(c.r)
+		for level in inside:
+			worst = maxf(worst, maxf(low - level, level - high))
+	check(worst < 0.05, "water inside the boulders meets the river around them")
+
+
+## RMS height left after removing the best-fitting plane from a window.
+func _roughness(levels: PackedFloat32Array, half: int) -> float:
+	var side := 2 * half + 1
+	var mean := 0.0
+	var tilt := Vector2.ZERO
+	var spread := 0.0
+	for k in levels.size():
+		var at := Vector2(k % side - half, k / side - half)
+		mean += levels[k] / levels.size()
+		tilt += at * levels[k]
+		spread += at.x * at.x
+	tilt /= spread
+	var sum := 0.0
+	for k in levels.size():
+		var at := Vector2(k % side - half, k / side - half)
+		sum += pow(levels[k] - mean - tilt.dot(at), 2)
+	return sqrt(sum / levels.size())
 
 
 func _test_river_profile(race: Rapids) -> void:

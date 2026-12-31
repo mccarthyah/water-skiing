@@ -74,7 +74,8 @@ Let go of the stick before landing and the rider lines up the board.
 ### Whitewater flow
 
 The central 40 m of the race channel has a simulated bed with a winding deep
-channel, shallow shelves, gravel bars and submerged ledges. On a 0.5 m grid,
+channel, shallow shelves, gravel bars and submerged ledges. The bed
+stays uneven in the deep reaches to break up flat, glassy water. On a 0.5 m grid,
 `tools/river_flow.cpp` solves the two-dimensional shallow-water equations
 with a downhill grade and solid boundaries at the race rocks. The launch
 uses a uniform approach flow with bottom drag balancing gravity. Farther

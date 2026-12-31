@@ -12,7 +12,7 @@ const GATE_RADIUS := 3.2
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 5.4
-const DRIFT_FACTOR := 0.865 # Keep average free drift near 3.6 m/s.
+const DRIFT_FACTOR := 0.89 # Keep average free drift near 3.6 m/s.
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()

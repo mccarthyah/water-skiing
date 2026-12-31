@@ -143,16 +143,27 @@ int main(int argc, char **argv) {
         auto c = water[k];
         if (!c.solid) elevation[k] = c.bed + c.h - datum;
     }
-    // Continue the surface just inside rocks for bilinear filtering.
-    for (int j = 1; j < n-1; ++j) for (int i = 1; i < w-1; ++i) {
-        int k = j*w+i;
-        if (!water[k].solid) continue;
-        float sum = 0;
-        int count = 0;
-        for (int q : {k-1,k+1,k-w,k+w}) {
-            if (!water[q].solid) { sum += elevation[q]; ++count; }
+    // Continue the surface through every rock, one ring at a time. A cell left
+    // at zero draws a level plate where the river is above or below the datum.
+    vector<char> filled(w*n);
+    for (int k = 0; k < w*n; ++k) filled[k] = !water[k].solid;
+    for (bool growing = true; growing;) {
+        growing = false;
+        auto known = filled;
+        for (int j = 0; j < n; ++j) for (int i = 0; i < w; ++i) {
+            int k = j*w+i;
+            if (known[k]) continue;
+            float sum = 0;
+            int count = 0;
+            auto add = [&](int q) { if (known[q]) { sum += elevation[q]; ++count; } };
+            if (i > 0) add(k-1);
+            if (i+1 < w) add(k+1);
+            if (j > 0) add(k-w);
+            if (j+1 < n) add(k+w);
+            if (!count) continue;
+            elevation[k] = sum/count;
+            filled[k] = growing = true;
         }
-        if (count) elevation[k] = sum/count;
     }
 
     // Breaking fronts compress the flow. Shear sheds foam down the sides
