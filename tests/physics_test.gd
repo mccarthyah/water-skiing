@@ -370,6 +370,20 @@ func _test_river_profile(race: Rapids) -> void:
 	for d in int(Rapids.LENGTH):
 		widest = maxf(widest, 2.0 * flow.half_width(d))
 	check(widest < 25.0, "the canyon stays narrow")
+	var still := 0.0
+	var swing := 0.0
+	var now := race.clock
+	for d in range(0, 400, 2):
+		race.clock = 0.0
+		var before := race.height(0, -d)
+		race.clock = 0.7
+		var moved := absf(race.height(0, -d) - before)
+		if d <= 12:
+			still = maxf(still, moved)
+		else:
+			swing = maxf(swing, moved)
+	race.clock = now
+	check(still == 0.0 and swing > 0.25, "rapids heave below a smooth launch")
 	var canyon: Canyon = race.get_parent().find_children("*", "Node3D", false, false).filter(func(n): return n is Canyon).front()
 	var gap := 0.0
 	for d in range(0, 200, 7):

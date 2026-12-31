@@ -75,12 +75,12 @@ Let go of the stick before landing and the rider lines up the board.
 
 The races run down their own canyon, 14 to 23 m wide, which falls about 52 m
 from start to finish. A drop leads into each gate, with gentler water below
-it. The banks, trees and mountains stay upright and level, so you can see the
-river fall away between them. The tow rides keep the wide lake-like river.
+it. The shores are bare rock and boulders, with pines higher up. The land stays
+level, so you can see the river fall away between the walls. The tow rides keep the wide lake-like river.
 
 The canyon has a simulated bed with a winding deep channel, shallow margins,
-gravel bars and ledges. The bed stays uneven in the gentler reaches to break
-up flat, glassy water. On a 0.5 m grid, `tools/river_flow.cpp` solves the
+gravel bars, ledges and cobbles. The bed stays uneven in the gentler reaches
+to break up flat, glassy water. On a 0.5 m grid, `tools/river_flow.cpp` solves the
 two-dimensional shallow-water equations with the local downhill grade and
 solid boundaries at the canyon walls and race rocks. The launch uses a
 uniform approach flow with bottom drag balancing gravity. Farther downstream,
@@ -96,6 +96,10 @@ along the course. The fall and wave heights are both scaled to 55% for
 display, preserving the direction of slopes. The current pushes the craft
 forward and sideways. Paddling and collisions affect the craft without
 changing the stored river flow.
+
+The solved waves hold their places, as standing waves do. `Rapids.heave()` adds
+moving chop on top, up to about half a metre in the fastest water. The hull and the
+water shader use the same formula, so keep the two copies identical.
 
 To change the descent, width, bed or rock layout, edit `tools/bake_rapids.gd` and rebuild
 the resource from the project root after importing the project in Godot.

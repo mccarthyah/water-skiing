@@ -12,13 +12,14 @@ const GATE_RADIUS := 3.2
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 6.0
-const DRIFT_FACTOR := 0.785 # Keep average free drift near 3.6 m/s.
+const DRIFT_FACTOR := 0.92 # Keep average free drift near 3.6 m/s.
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
 var kayak := false
 var speed := POOL_SPEED
 var elapsed := 0.0
+var clock := 0.0 ## seconds, wrapped with Game.clock
 var distance := 0.0
 var passed := 0
 var hits := 0
@@ -128,7 +129,18 @@ func _boulder() -> Mesh:
 
 
 func height(x: float, z: float) -> float:
-	return fall(z) + _wave(x, distance - z)
+	return fall(z) + _wave(x, distance - z) + heave(x, distance - z)
+
+
+## Restless motion on top of the solved flow, tallest in the fast water. Keep
+## identical to heave() in water_surface.gdshaderinc. The launch stays smooth.
+func heave(x: float, at: float) -> float:
+	var water := flow.sample(x, at)
+	var n := 0.45 * sin(1.25 * at + 0.5 * x - 3.1 * clock) \
+		+ 0.33 * sin(0.9 * at - 1.1 * x + 2.3 * clock) \
+		+ 0.22 * sin(2.1 * at + 1.3 * x - 4.7 * clock)
+	var size := 0.1 + 0.28 * smoothstep(1.5, 5.5, Vector2(water.b, water.a).length())
+	return size * (n + 0.4 * n * n - 0.07) * smoothstep(12.0, 30.0, at)
 
 
 ## Water height above the mean river level. The waves end with the solved field.
@@ -249,5 +261,5 @@ func _update_features(canyon: Canyon) -> void:
 				var dx := (2 * i - 1) * GATE_RADIUS
 				var x: float = item.x + dx
 				var post := node.get_child(i) as MeshInstance3D
-				post.position = Vector3(dx, _wave(x, item.at) * _near(z), 0)
+				post.position = Vector3(dx, (_wave(x, item.at) + heave(x, item.at)) * _near(z), 0)
 		node.transform = pose

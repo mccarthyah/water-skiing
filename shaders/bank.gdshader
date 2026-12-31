@@ -23,6 +23,8 @@ void fragment() {
 		float sun = max(dot(normalize(n), vec3(-0.52, 0.62, -0.58)), 0.0);
 		col = mix(vec3(0.17, 0.20, 0.23), vec3(0.73, 0.65, 0.54), sun);
 		col *= COLOR.r * (0.45 + speckle);
+		// Bare granite instead of earth.
+		if (canyon) col = mix(col, dot(col, vec3(0.33)) * vec3(0.95, 1.0, 1.06), 0.75) * (0.75 + 0.6 * shade);
 	} else if (COLOR.b < 0.5) {
 		col = mix(vec3(0.075, 0.12, 0.06), vec3(0.73, 0.75, 0.32), COLOR.r);
 	} else {

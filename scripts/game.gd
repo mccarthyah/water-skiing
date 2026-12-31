@@ -733,10 +733,11 @@ func _race(dt: float) -> void:
 	if bot_override:
 		steer = rapids.auto_steer()
 		power = true
+	clock = fposmod(clock + dt, TAU * 10.0)
+	rapids.clock = clock
 	rapids.step(dt, steer, power, brace, canyon)
 	distance = rapids.distance
 	travel = distance
-	clock = fposmod(clock + dt, TAU * 10.0)
 	water_speed = rapids.speed
 	if distance >= Rapids.LENGTH:
 		score += rapids.time_bonus()

@@ -139,13 +139,14 @@ func _riverbed(data: Resource) -> PackedFloat32Array:
 		var channel := 2.0 * sin(0.052 * d)
 		for i in WIDTH:
 			var x := float(i - WIDTH / 2) / SCALE
-			# Gravel bars, a winding deeper channel, shallow margins and
-			# ledges. No waves are prescribed on the surface. Slow water over
+			# Gravel bars, a winding deeper channel, shallow margins, ledges
+			# and cobbles. No waves are prescribed on the surface. Slow water over
 			# a smooth bed turns glassy, so the pools have a rough bed too.
 			var shelf := 0.45 * smoothstep(0.55 * wide, wide, absf(x - channel))
 			var bar := 0.3 * noise.get_noise_2d(0.078 * x, 0.053 * d)
-			var ledge := 0.45 * noise.get_noise_2d(0.2 * x, 0.32 * d)
-			bed[j * WIDTH + i] = -1.3 + entry * (shelf + bar + ledge)
+			var ledge := 0.7 * noise.get_noise_2d(0.2 * x, 0.32 * d)
+			var cobble := 0.4 * noise.get_noise_2d(0.42 * x + 50.0, 0.55 * d)
+			bed[j * WIDTH + i] = minf(-0.2, -1.3 + entry * (shelf + bar + ledge + cobble))
 			if absf(x) > wide:
 				bed[j * WIDTH + i] = 1.0 # canyon wall
 	for rock: Vector3 in data.rocks:

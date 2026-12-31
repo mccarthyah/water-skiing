@@ -66,6 +66,14 @@ float chop(vec2 p) {
 		+ 0.02 * sin(TAU_200 * (31.0 * p.x + 40.0 * p.y) + clock * 3.0);
 }
 
+// Keep identical to Rapids.heave(), apart from the size, which is applied later.
+float heave(vec2 p) {
+	float n = 0.45 * sin(1.25 * p.y + 0.5 * p.x - 3.1 * clock)
+		+ 0.33 * sin(0.9 * p.y - 1.1 * p.x + 2.3 * clock)
+		+ 0.22 * sin(2.1 * p.y + 1.3 * p.x - 4.7 * clock);
+	return n + 0.4 * n * n - 0.07;
+}
+
 // River level and half width, one texel per metre.
 vec2 channel(float downstream) {
 	float at = clamp(downstream - rapid_first, 0.0, float(textureSize(rapid_channel, 0).x) - 1.001);
@@ -92,7 +100,10 @@ void vertex() {
 		float end = (size.y - 1.0) / rapid_scale;
 		float solved = 1.0 - smoothstep(end - 20.0, end, downstream);
 		float weight = (1.0 - smoothstep(70.0, 150.0, -p.z)) * solved;
-		float wave = sample_flow.r * weight * rapid_height_scale;
+		float surge = (0.1 + 0.28 * smoothstep(1.5, 5.5, length(sample_flow.ba)))
+			* smoothstep(12.0, 30.0, downstream) * weight;
+		vec2 here = vec2(p.x, downstream);
+		float wave = sample_flow.r * weight * rapid_height_scale + surge * heave(here);
 		v_river = vec3(p.x, -downstream, mix(5.0, sample_flow.g, solved));
 		v_shore = section.y - abs(p.x);
 		v_current = vec2(sample_flow.b, -sample_flow.a) * solved;
@@ -101,6 +112,8 @@ void vertex() {
 		vec2 dz = vec2(0.0, -texel.y);
 		vec2 slope = vec2(textureLod(rapid_field, uv + dx, 0.0).r - textureLod(rapid_field, uv - dx, 0.0).r,
 			textureLod(rapid_field, uv + dz, 0.0).r - textureLod(rapid_field, uv - dz, 0.0).r) * (0.5 * rapid_scale * weight * rapid_height_scale);
+		slope += surge * 2.0 * vec2(heave(here + vec2(0.25, 0.0)) - heave(here - vec2(0.25, 0.0)),
+			heave(here - vec2(0.0, 0.25)) - heave(here + vec2(0.0, 0.25)));
 		slope.y += 0.5 * (channel(downstream - 1.0).x - channel(downstream + 1.0).x);
 		p.y = section.x - channel(travel).x + wave;
 		// Carry the bed, breaking fronts and velocities around each bend.
@@ -296,6 +309,7 @@ vec3 shallows(vec2 w, vec3 eye, vec3 n, float shore, float time) {
 	float light_net = smoothstep(0.81, 0.97, net);
 	float sand = texture(turbulence, bed * 0.23).r;
 	vec3 bottom = vec3(0.97, 0.88, 0.58) * (0.68 + 0.47 * sand) + light_net * 0.36;
+	if (rapids) bottom = vec3(0.36, 0.40, 0.41) * (0.5 + 0.9 * sand) + light_net * 0.12; // dark cobbles
 	vec3 absorbed = exp(-depth * vec3(1.9, 0.55, 0.64));
 	return mix(vec3(0.0, 0.63, 0.66), bottom, absorbed);
 }
