@@ -68,7 +68,9 @@ func bake(roughness := 0.72, metallic := 0.0) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mat := StandardMaterial3D.new()
+	# The same features as Toon.mat, so both share one compiled shader.
 	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = roughness
 	mat.metallic = metallic
 	mesh.surface_set_material(0, mat)

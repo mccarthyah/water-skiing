@@ -6,6 +6,7 @@ extends Node3D
 const DS := [-2.6, 0.0, 0.9, 2.2, 4.0, 7.0, 13.0, 24.0, 42.0, 70.0]
 const STEP := 2 # metres between bank sections
 const SEGMENT := 60 # metres in each separately culled mesh
+const CLOSE := 26.0 # sections this near use the finest rocks
 const AHEAD := 300.0 # draw the land this far downstream, about as far as the water
 
 var flow: RiverFlow
@@ -19,6 +20,7 @@ var _drawn: Array[Node3D] = []
 var _alpine: AlpineLake
 var _detailed: Array[Node3D] = []
 var _realistic := false
+var _sorted_at := -1 # metre at which the sections were last shown or hidden
 var _sections: Array[Dictionary] = [] # start distance and node of everything on the land
 
 
@@ -32,19 +34,18 @@ func build(river: RiverFlow) -> void:
 		at += Vector2(-sin(turn), -cos(turn))
 	add_child(_far)
 	add_child(_land)
+	# Every style shares the rock. Only the trees and the view beyond change.
+	var stone := rock_material(true)
+	for start in range(RiverFlow.FIRST, RiverFlow.FIRST + flow.levels.size() - SEGMENT, SEGMENT):
+		var banks := MeshInstance3D.new()
+		banks.mesh = _banks(start)
+		banks.material_override = stone
+		_section(_land, start, banks)
+	_stones(_land)
 	var drawn := Node3D.new()
 	_land.add_child(drawn)
 	_drawn.append(drawn)
-	for start in range(RiverFlow.FIRST, RiverFlow.FIRST + flow.levels.size() - SEGMENT, SEGMENT):
-		var banks := MeshInstance3D.new()
-		banks.mesh = _banks(start, false)
-		banks.material_override = Toon.mat(Color.WHITE, false)
-		_section(drawn, start, banks)
 	_plant(drawn)
-	_stones(drawn, Toon.mat(Color.WHITE, false), func(rng: RandomNumberGenerator, d: float) -> Color:
-		var dry := Color("5b636b").lerp(Color("837c73"), rng.randf()) * rng.randf_range(0.8, 1.1)
-		return dry * lerpf(0.55, 1.0, smoothstep(-0.4, 1.6, d)) # dark where wet
-	)
 	_vista()
 	advance(0.0, 0.0)
 
@@ -79,9 +80,11 @@ func advance(dt: float, speed: float) -> void:
 
 
 ## Track a piece of the land, so only the stretch near the paddler is drawn.
-func _section(parent: Node3D, start: int, node: Node3D) -> void:
+## Detail 1 is drawn up close and detail 2 beyond it. Detail 0 is always drawn.
+func _section(parent: Node3D, start: int, node: Node3D, detail := 0) -> void:
 	parent.add_child(node)
-	_sections.append({"start": start, "node": node})
+	_sorted_at = -1
+	_sections.append({"start": start, "node": node, "detail": detail})
 
 
 func _place() -> void:
@@ -92,11 +95,20 @@ func _place() -> void:
 	# the launch, and rises to meet the paddler over the course of the race.
 	_far.position.y = -flow.level(_distance)
 	_far.rotation.y = -_heading(_distance)
-	for item in _sections:
-		var start: float = item.start - _distance
-		item.node.visible = start < AHEAD and start + SEGMENT > -25.0
+	# Sections are 60 m long, so sorting them once a metre is plenty.
+	if int(_distance) != _sorted_at:
+		_sorted_at = int(_distance)
+		_sort_sections()
 	if _alpine:
 		_alpine.position.y = _far.position.y * 0.6
+
+
+func _sort_sections() -> void:
+	for item in _sections:
+		var start: float = item.start - _distance
+		var near := start < CLOSE and start + SEGMENT > -CLOSE
+		item.node.visible = start < AHEAD and start + SEGMENT > -25.0 \
+			and (item.detail == 0 or near == (item.detail == 1))
 
 
 ## Exact transform of a point on the river, relative to the paddler. Height
@@ -153,30 +165,32 @@ func _rise(s: float, d: float, side: float) -> float:
 	return -0.75 + 1.1 * minf(d, 1.0) + wall + broken + maxf(d - 3.0, 0.0) * hill
 
 
-func _banks(start: int, detail: bool) -> ArrayMesh:
+static func rock_material(wall: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/rock.gdshader")
+	mat.set_shader_parameter("stone", preload("res://assets/stone.res"))
+	mat.set_shader_parameter("wall", wall)
+	return mat
+
+
+func _banks(start: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1) # crisp facets of broken rock
-	var rock := [Color("596067"), Color("6b655f"), Color("4d4a4e"), Color("756c61")]
+	st.set_smooth_group(0)
 	for s in range(start, start + SEGMENT, STEP):
 		for side: float in [-1, 1]:
 			for k in DS.size() - 1:
-				if not detail:
-					# Level strata in the walls show how far the river has cut down.
-					var height := _bank(s, side, 0.5 * (DS[k] + DS[k + 1])).y
-					st.set_color(rock[posmod(floori(height * 0.8), 4)] * (0.55 if DS[k] < 7.0 else 0.9))
-				var order := [0, 1, 2, 0, 2, 3] if side < 0.0 else [0, 2, 1, 0, 3, 2]
-				if detail:
-					order.reverse() # bank.gdshader lights the front face
-				for corner: int in order:
+				for corner: int in ([0, 1, 2, 0, 2, 3] if side < 0.0 else [0, 2, 1, 0, 3, 2]):
 					var at := s + (STEP if corner in [1, 2] else 0)
 					var d: float = DS[k + int(corner >= 2)]
-					if detail:
-						# Red marks bare rock for bank.gdshader. UV2 is height above the river.
-						st.set_color(Color(0.86, 0, 0) if d < 30.0 else Color.WHITE)
-						st.set_uv(Vector2(d + 3.0, at))
-						st.set_uv2(Vector2(_rise(at, d, side), 0))
-					st.add_vertex(_bank(at, side, d))
+					var point := _bank(at, side, d)
+					# Level beds in the walls show how far the river has cut
+					# down. The ground between the piled rocks stays in shade.
+					var bed := 0.5 + 0.5 * sin(point.y * 1.9 + 0.7 * sin(at * 0.05))
+					var tone := Color("565a5d").lerp(Color("77716a"), bed) * (0.6 if d < 9.0 else 0.92)
+					st.set_color(tone)
+					st.set_uv2(Vector2(_rise(at, d, side), 0))
+					st.add_vertex(point)
 	st.generate_normals()
 	return st.commit()
 
@@ -212,94 +226,65 @@ const PILE := [
 ]
 
 
-func _stones(parent: Node3D, material: Material, tint: Callable) -> void:
+func _stones(parent: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 19
-	var shapes := [_rock(rng, 1), _rock(rng, 1), _rock(rng, 0)]
+	var material := rock_material(false)
 	for start in range(RiverFlow.FIRST, RiverFlow.FIRST + flow.levels.size() - SEGMENT, SEGMENT):
-		var piles := [[], [], []]
+		# One pile of each shape near the water, and one of each above it.
+		var piles := [[], [], [], [], [], [], [], []]
 		for side: float in [-1, 1]:
 			for row: Array in PILE:
-				var count := int(SEGMENT / row[1])
-				for i in count:
+				for i in int(SEGMENT / row[1]):
 					var s: float = start + (i + rng.randf_range(0.1, 0.9)) * row[1]
 					var d: float = row[0] + rng.randf_range(-0.4, 0.4) * (1.0 + 0.12 * row[0])
 					# Mostly rubble, with a few big blocks among it.
-					var size: float = row[2] * (0.62 + 0.95 * pow(rng.randf(), 2.2))
-					# Finer facets at the water, plain blocks higher up.
-					var kind := rng.randi_range(0, 1) if row[0] < 2.0 else 2
-					piles[kind].append([_stone(rng, s, side, d, size), tint.call(rng, d)])
-		for kind in 3:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = shapes[kind]
-			mm.instance_count = piles[kind].size()
-			for i in piles[kind].size():
-				mm.set_instance_transform(i, piles[kind][i][0])
-				mm.set_instance_color(i, piles[kind][i][1])
-			var n := MultiMeshInstance3D.new()
-			n.multimesh = mm
-			n.material_override = material
-			_section(parent, start, n)
+					var size: float = row[2] * (0.66 + 1.0 * pow(rng.randf(), 2.2))
+					var kind := rng.randi() % 4 + (0 if row[0] < 2.0 else 4)
+					piles[kind].append(_stone(rng, s, side, d, size))
+		for kind in piles.size():
+			var pile: Array = piles[kind]
+			var upper := int(kind >= 4)
+			for far in 2:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.use_colors = true
+				mm.mesh = rock_shape(kind % 4, upper + far)
+				mm.instance_count = pile.size()
+				for i in pile.size():
+					mm.set_instance_transform(i, pile[i][0])
+					mm.set_instance_color(i, pile[i][1])
+				var n := MultiMeshInstance3D.new()
+				n.multimesh = mm
+				n.material_override = material
+				if far:
+					n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_section(parent, start, n, far + 1)
 
 
-func _stone(rng: RandomNumberGenerator, s: float, side: float, d: float, size: float) -> Transform3D:
+## Baked blocks, finest at detail 0.
+static func rock_shape(kind: int, detail: int) -> Mesh:
+	return (preload("res://assets/rocks.res") as MeshLibrary).get_item_mesh(mini(detail, 2) * 4 + kind % 4)
+
+
+## Greys and browns of one weathered cliff.
+static func rock_tint(rng: RandomNumberGenerator) -> Color:
+	return Color("666a6e").lerp(Color("7f776c"), rng.randf()) * rng.randf_range(0.72, 1.08)
+
+
+## A transform, with a colour whose alpha is the height above the river.
+func _stone(rng: RandomNumberGenerator, s: float, side: float, d: float, size: float) -> Array:
 	var at := _bank(s, side, d)
 	if d < 1.0:
 		# Stand the first rocks in the river, with their crowns above its waves.
 		var x := side * (flow.half_width(s) - 0.5)
 		var wave := flow.sample(x, s).r * RiverFlow.SURFACE_SCALE if s > 0.0 else 0.0
 		at.y = maxf(at.y, flow.level(s) + wave - 0.3 * size)
-	var turn := Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf() * TAU, rng.randf_range(-0.5, 0.5)))
-	var shape := Vector3(rng.randf_range(0.85, 1.25), rng.randf_range(0.7, 1.05), rng.randf_range(0.85, 1.3))
-	return Transform3D(turn.scaled_local(shape * size), at)
-
-
-## An angular block with flat facets, from a battered icosahedron.
-static func _rock(rng: RandomNumberGenerator, splits: int) -> ArrayMesh:
-	var g := (1.0 + sqrt(5.0)) * 0.5
-	var points: Array[Vector3] = []
-	for a: float in [-1, 1]:
-		for b: float in [-g, g]:
-			points.append_array([Vector3(a, b, 0), Vector3(0, a, b), Vector3(b, 0, a)])
-	var faces := []
-	for i in 12:
-		for j in range(i + 1, 12):
-			for k in range(j + 1, 12):
-				if maxf(points[i].distance_to(points[j]), maxf(points[j].distance_to(points[k]), points[i].distance_to(points[k]))) < 2.1:
-					faces.append([points[i].normalized(), points[j].normalized(), points[k].normalized()])
-	for split in splits:
-		var finer := []
-		for f: Array in faces:
-			var ab: Vector3 = (f[0] + f[1]).normalized()
-			var bc: Vector3 = (f[1] + f[2]).normalized()
-			var ca: Vector3 = (f[2] + f[0]).normalized()
-			finer.append_array([[f[0], ab, ca], [ab, f[1], bc], [ca, bc, f[2]], [ab, bc, ca]])
-		faces = finer
-	# Slice flat faces off the ball, as if along fractures.
-	var cuts: Array[Vector3] = []
-	for i in 9:
-		cuts.append(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized())
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	for f: Array in faces:
-		var corners: Array[Vector3] = []
-		for p: Vector3 in f:
-			for i in cuts.size():
-				var over := p.dot(cuts[i]) - (0.66 + 0.02 * i)
-				if over > 0.0:
-					p -= cuts[i] * over
-			corners.append(p * 1.12)
-		if (corners[2] - corners[0]).cross(corners[1] - corners[0]).dot(corners[0] + corners[1] + corners[2]) < 0.0:
-			corners.reverse()
-		for p in corners:
-			st.set_color(Color.WHITE)
-			st.set_uv(Vector2(p.x + p.y, p.z - p.y) * 2.0)
-			st.add_vertex(p)
-	st.generate_normals()
-	return st.commit()
+	var turn := Basis.from_euler(Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, rng.randf_range(-0.35, 0.35)))
+	var shape := Vector3(rng.randf_range(0.95, 1.35), rng.randf_range(0.75, 1.1), rng.randf_range(0.95, 1.4))
+	var tint := rock_tint(rng)
+	tint.a = clampf((at.y - flow.level(s)) / 4.0, 0.0, 1.0)
+	return [Transform3D(turn.scaled_local(shape * size), at), tint]
 
 
 ## Level country beyond the river: the valley floor at the finish and peaks.
@@ -326,14 +311,11 @@ func _detail() -> void:
 	var land := Node3D.new()
 	_land.add_child(land)
 	_detailed.append(land)
-	var ground: ShaderMaterial = _alpine._land.duplicate()
-	ground.set_shader_parameter("canyon", true)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 349
 	for start in range(RiverFlow.FIRST, RiverFlow.FIRST + flow.levels.size() - SEGMENT, SEGMENT):
 		var piece := Node3D.new()
 		_section(land, start, piece)
-		_alpine._mesh(piece, _banks(start, true), ground)
 		var forest := _alpine._instances(piece, _alpine._pine, _alpine._trees, 190)
 		for i in 190:
 			var s := start + rng.randf() * SEGMENT
@@ -342,5 +324,3 @@ func _detail() -> void:
 			at.y += h * 0.5 - 0.6
 			forest.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(h * rng.randf_range(0.30, 0.57), h, 1)), at))
 			forest.set_instance_color(i, Color(rng.randf(), rng.randf(), (i % 4) / 4.0))
-	_stones(land, ground, func(rng: RandomNumberGenerator, d: float) -> Color:
-		return Color(rng.randf_range(0.68, 0.98) * lerpf(0.55, 1.0, smoothstep(-0.4, 1.6, d)), 0, 0))

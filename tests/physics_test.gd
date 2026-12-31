@@ -171,6 +171,7 @@ func _test_whitewater(game: Game) -> void:
 		var race := game.rapids
 		check(game.mode == mode and not game.boat.visible and not game.rider.visible
 			and not game._rope.visible and hud.touch.paddling, mode + " starts without a tow")
+		check(_plain_materials(race), mode + " needs no extra lit shaders")
 		if i == 0:
 			_test_rapid_field(race)
 		for tick in 120:
@@ -208,12 +209,16 @@ func _test_whitewater(game: Game) -> void:
 		game.bot_override = true
 		race = game.rapids
 		var finite := true
+		var reach := 0.0
 		for tick in 60 * 125:
 			game._physics_process(DT)
+			for person: Paddler in race.craft._crew:
+				reach = maxf(reach, person.stretch())
 			finite = finite and race.craft.transform.is_finite()
 			if game.phase == Game.Phase.OVER:
 				break
 		print("        ", mode, " ", race.elapsed, " s, gates ", race.passed, ", hits ", race.hits)
+		check(reach > 0.3 and reach < 0.62, mode + " crew hold their paddles without stretching")
 		check(finite and game.phase == Game.Phase.OVER and race.passed >= 14, mode + " can finish and clear gates")
 		check(game.score > 1500 and game.best[mode] == game.score, mode + " high score")
 		hud._panel_main.pressed.emit()
@@ -223,6 +228,27 @@ func _test_whitewater(game: Game) -> void:
 		check(not game.rapids and game.boat.visible and game.rider.visible and game._rope.visible
 			and game.water.spray.visible and not hud.touch.paddling, "tow ride restored")
 		check(game.water.global_basis.is_equal_approx(Basis.IDENTITY), "tow water is level again")
+
+
+## Browsers freeze for seconds while they compile each new lit shader. Apart
+## from the rock, everything in a race must share the ones in Toon and ModelMesh.
+func _plain_materials(race: Rapids) -> bool:
+	for node: GeometryInstance3D in race.find_children("*", "GeometryInstance3D", true, false):
+		var used: Array[Material] = [node.material_override]
+		if not node.material_override and node is MeshInstance3D:
+			used.clear()
+			for i in node.get_surface_override_material_count():
+				used.append(node.get_active_material(i))
+		for mat in used:
+			var plain := mat as StandardMaterial3D
+			if not plain:
+				continue
+			var lit := plain.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL
+			if not plain.vertex_color_use_as_albedo or plain.vertex_color_is_srgb or plain.transparency \
+					or plain.normal_enabled or plain.clearcoat_enabled or plain.uv1_triplanar \
+					or lit != (plain.cull_mode == BaseMaterial3D.CULL_DISABLED):
+				return false
+	return true
 
 
 func _test_rapid_field(race: Rapids) -> void:

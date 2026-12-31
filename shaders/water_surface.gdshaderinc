@@ -441,4 +441,5 @@ void fragment() {
 	}
 	// Fade to haze at the horizon so the water meets the sky.
 	ALBEDO = mix(col, mix(haze, vec3(0.17, 0.15, 0.34), styles.w), smoothstep(70.0, 420.0, dist) * 0.9);
+	ALPHA = 1.0; // keeps the surface out of the depth prepass
 }

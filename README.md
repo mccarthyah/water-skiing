@@ -112,6 +112,23 @@ g++ -std=c++17 -O3 -fno-math-errno tools/river_flow.cpp -o build/river_flow
 godot --headless --path . --script res://tools/bake_rapids.gd
 ```
 
+### Rocks, boats and paddlers
+
+`tools/bake_rocks.gd` splits blocks along fracture and bedding planes and
+wears down their edges. It writes four shapes at three levels of detail to
+`assets/rocks.res`, and a tiling map of stone grain and stains to
+`assets/stone.res`. `shaders/rock.gdshader` projects that map from three
+sides, adds lichen, and darkens the stone near the waterline. The shores and
+the river boulders share both. Distant rocks use fewer triangles.
+
+```sh
+godot --headless --path . --script res://tools/bake_rocks.gd
+```
+
+`scripts/paddle_craft.gd` builds the raft, the creek boat and their paddles.
+`scripts/paddler.gd` seats the realistic athlete in them, recolours each
+person's kit, and bends their arms to follow the paddle.
+
 ### Tow rides
 
 `scripts/wave_field.gd` solves a linear dispersive (Boussinesq-type) wave
@@ -174,7 +191,7 @@ Measured on the web build:
   only runs the stage it is due.
 - **Full simulation:** ~0.5 ms per tick at 60 Hz (`?mode=wake&bot=1&skip=40`
   prints `Simulation: X ms per tick` in the browser console).
-- **Export size:** ~36 MB total; `index.pck` ~2.5 MB (the menu art is imported
+- **Export size:** ~37 MB total; `index.pck` ~5 MB (the menu art is imported
   lossy), `index.wasm` ~31 MB.
 
 The solver packs four 20-column strips into the lanes of a `Vector4` and

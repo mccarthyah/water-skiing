@@ -39,7 +39,14 @@ func build(solo: bool, canyon: Canyon) -> void:
 	craft.build(kayak)
 	craft.position.y = height(0, 0) + 0.069
 	var posts := [_poles(0.0, -1.0), _poles(0.0, 1.0)]
-	var boulders := _boulders()
+	var stones: Array[ShaderMaterial] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	for i in 4:
+		var tint := Canyon.rock_tint(rng)
+		tint.a = 0.06 # centres sit about a quarter of a metre above the river
+		stones.append(Canyon.rock_material(false))
+		stones[i].set_shader_parameter("tint", tint)
 	for i in LANES.size():
 		var pair := _feature("gate", null, LANES[i], (i + 1) * SPACING)
 		for mesh in posts:
@@ -48,17 +55,27 @@ func build(solo: bool, canyon: Canyon) -> void:
 			pair.add_child(post)
 	for i in flow.rocks.size():
 		var rock := flow.rocks[i]
-		_feature("rock", boulders[i % boulders.size()], rock.x, rock.y, rock.z)
+		var node := _feature("rock", Canyon.rock_shape(i, 0), rock.x, rock.y, rock.z)
+		node.material_override = stones[(i / 3) % stones.size()]
+		_features.back().shape = i
+		_features.back().detail = 0
 	_feature("finish", _poles(flow.half_width(LENGTH) - 1.0), 0.0, LENGTH)
 	for side: float in [-1, 1]:
 		var p := CPUParticles3D.new()
-		p.amount = 64
+		p.amount = 170
 		p.lifetime = 0.53
 		p.direction = Vector3(side * 0.48, 0.72, 1.0)
 		p.spread = 22
 		p.gravity = Vector3(0, -9.8, 0)
-		p.mesh = Toon.ball(0.043 if kayak else 0.057, 1.25)
-		p.material_override = Toon.mat(Color("dbffff"), false)
+		p.mesh = _droplet(0.017 if kayak else 0.021)
+		var mist := StandardMaterial3D.new()
+		# The same features as the tow spray, so no new shader is compiled.
+		mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mist.vertex_color_use_as_albedo = true
+		mist.albedo_color = Color(0.88, 0.96, 1.0)
+		p.material_override = mist
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.randomness = 0.6
 		p.position = Vector3(side * (0.34 if kayak else 1.05), 0.13, -0.48 if kayak else -0.94)
 		craft.add_child(p)
 		_spray.append(p)
@@ -68,6 +85,14 @@ func build(solo: bool, canyon: Canyon) -> void:
 ## Mean height of the river at z compared with the paddler's position.
 func fall(z: float) -> float:
 	return flow.level(distance - z) - flow.level(distance)
+
+
+## A coarse droplet, stretched a little along its flight.
+func _droplet(radius: float) -> Mesh:
+	var drop := Toon.ball(radius, 1.7)
+	drop.radial_segments = 6
+	drop.rings = 3
+	return drop
 
 
 func _feature(kind: String, mesh: Mesh, x: float, at: float, radius := 1.0) -> MeshInstance3D:
@@ -114,19 +139,8 @@ func _poles(half_width: float, single_side := 0.0) -> Mesh:
 	var mesh := m.bake()
 	var mat := mesh.surface_get_material(0) as StandardMaterial3D
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_BACK
 	return mesh
-
-
-## A few blocks of the same broken rock that lines the shores.
-func _boulders() -> Array[Mesh]:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 41
-	var shapes: Array[Mesh] = []
-	for color in [Color("5a636b"), Color("686560"), Color("4e565e")]:
-		var mesh := Canyon._rock(rng, 1)
-		mesh.surface_set_material(0, Toon.mat(color, false))
-		shapes.append(mesh)
-	return shapes
 
 
 func height(x: float, z: float) -> float:
@@ -257,6 +271,10 @@ func _update_features(canyon: Canyon) -> void:
 		if item.kind == "rock":
 			pose.basis = pose.basis.rotated(Vector3.UP, item.at).scaled(Vector3(1.2, 1.15, 1.2) * item.radius)
 			pose.origin.y += 0.2 * item.radius # stand clear of the waves
+			var detail := 0 if z > -45.0 else 1
+			if item.detail != detail:
+				item.detail = detail
+				node.mesh = Canyon.rock_shape(item.shape, detail)
 		elif item.kind == "gate":
 			# The buoys can sit on opposite sides of a standing wave.
 			for i in 2:
