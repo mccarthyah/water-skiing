@@ -12,6 +12,7 @@ const GATE_RADIUS := 3.2
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 5.4
+const DRIFT_FACTOR := 0.8 # Preserve the relaxed coasting pace on the steeper course.
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
@@ -128,8 +129,9 @@ func step(dt: float, steer: float, power: bool, brace: bool, scenery: Scenery) -
 	power = power and not brace
 	var water := flow.sample(craft.position.x, distance)
 	# Keep the race moving even in the recirculating pocket behind a rock.
-	var current := clampf(water.a, 0.9, RAPID_SPEED)
-	current = lerpf(POOL_SPEED, current, smoothstep(0, 8, distance))
+	var current := clampf(water.a * DRIFT_FACTOR, 0.9, RAPID_SPEED)
+	# Ease past the inlet drop before taking the full current at the first rocks.
+	current = lerpf(POOL_SPEED, current, smoothstep(10, 20, distance))
 	var thrust := (4.6 if kayak else 3.5) if power else 0.0
 	var target := current * 0.58 if brace else current + thrust
 	speed = lerpf(speed, target, 1.0 - exp(-dt * 1.85))

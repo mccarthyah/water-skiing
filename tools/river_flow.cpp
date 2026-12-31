@@ -8,7 +8,8 @@
 #include <vector>
 
 using namespace std;
-constexpr float g = 9.81f, grade = 0.038f, drag = 0.012f;
+// The dense boulder runs need enough fall to form breaking waves between pools.
+constexpr float g = 9.81f, grade = 0.068f, drag = 0.012f;
 constexpr float inlet_speed = 3.8f, discharge = 5.6f; // m/s and m²/s per metre of width
 
 struct Cell {
