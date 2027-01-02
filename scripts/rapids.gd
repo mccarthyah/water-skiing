@@ -1,18 +1,28 @@
 class_name Rapids
 extends Node3D
 ## A downstream race, measured along the same river as the tow courses.
+## Gate lanes are generated at run time so every race takes a different,
+## realistic slalom line through the same baked river.
 
 signal gate(cleared: bool)
 signal impact(braced: bool)
 
+## Reference lane count and spacing. The lateral positions of the gates are
+## generated per run by _make_lanes(); these constants fix the structure that
+## the baked flow field (tools/bake_rapids.gd) and the race share.
 const LANES := [0.0, -2.4, 2.0, 3.6, -1.2, -3.6, 1.2, 3.0, -2.0, 2.4, 0.0, -3.6, 2.0, -2.4, -0.6, 3.6, 0.0]
 const SPACING := 40.0
 const LENGTH := 18 * SPACING
+## Half the gate width for the raft. The kayak takes a narrower gate.
 const GATE_RADIUS := 3.2
+const KAYAK_GATE := 2.0
 const LABELS := {"raft": "RAFTING", "kayak": "KAYAKING"}
 const POOL_SPEED := 3.6
 const RAPID_SPEED := 6.0
 const DRIFT_FACTOR := 0.88 # Keep average free drift near 3.6 m/s.
+## How many wake crests the craft leaves behind, and how long they persist.
+const WAKE_MAX := 10
+const WAKE_LIFE := 3.2
 
 var flow: RiverFlow = load("res://assets/rapids.res")
 var craft := PaddleCraft.new()
@@ -27,10 +37,57 @@ var intensity := 0.0
 var _lateral := 0.0
 var _features: Array[Dictionary] = []
 var _spray: Array[CPUParticles3D] = []
+## Generated gate lane x-positions, one per gate, in river-local metres.
+var _lanes: PackedFloat32Array = PackedFloat32Array()
+## Half the gate width for the current craft (raft or kayak).
+var _gate_radius := GATE_RADIUS
+## Wake crests behind the craft: x, downstream distance, strength, age.
+var _wake: Array[Vector4] = []
+var _wake_t := 0.0
 
 
 func time_bonus() -> int:
 	return maxi(0, roundi((120.0 - elapsed) * 25))
+
+
+## Generate a realistic slalom line through the river for this run.
+## Starts near the centre of the launch pool, then swings left and right
+## down the canyon like a real gate course. Each lane stays a safe margin
+## inside the channel and avoids the boulders baked into the flow field, so
+## no gate sits inside a rock. A per-run seed makes every race different
+## while the structure (count and spacing) matches the baked river.
+func _make_lanes() -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (Time.get_ticks_msec() ^ 0x9e3779b9) & 0xffffffff
+	var lanes := PackedFloat32Array()
+	lanes.resize(LANES.size())
+	var side := 1.0 ## start swinging to the right
+	var amp := 0.0
+	for i in lanes.size():
+		var d := (i + 1) * SPACING
+		var half := flow.half_width(d)
+		# Alternate sides, but let the amplitude breathe so the line is not
+		# a rigid zig-zag. Wider channels allow wider swings.
+		if i > 0 and rng.randf() < 0.72:
+			side = -side
+		amp = lerpf(amp, rng.randf_range(0.25, 0.78) * half, 0.55)
+		var x := clampf(side * amp, -half + 2.6, half - 2.6)
+		# Keep the gate clear of any boulder at this downstream distance.
+		for rock: Vector3 in flow.rocks:
+			if absf(rock.y - d) > 9.0:
+				continue
+			var clear := rock.z + _gate_radius + 1.4
+			if absf(x - rock.x) < clear:
+				# Nudge to the nearer open side of the boulder.
+				x = clampf(rock.x + signf(x - rock.x) * clear, -half + 2.6, half - 2.6)
+		lanes[i] = x
+	return lanes
+
+
+## The lane the autopilot aims for at a given downstream distance.
+func _lane_at(d: float) -> float:
+	var leg := clampf(d / SPACING - 1.0, 0.0, float(_lanes.size()) - 1.001)
+	return lerpf(_lanes[int(leg)], _lanes[int(leg) + 1], smoothstep(0.0, 1.0, leg - int(leg)))
 
 
 func build(solo: bool, canyon: Canyon) -> void:
@@ -38,6 +95,10 @@ func build(solo: bool, canyon: Canyon) -> void:
 	add_child(craft)
 	craft.build(kayak)
 	craft.position.y = height(0, 0) + 0.069
+	# Kayak gates are narrower than the raft's, so a solo paddler has to
+	# thread a tighter line through the same river.
+	_gate_radius = KAYAK_GATE if kayak else GATE_RADIUS
+	_lanes = _make_lanes()
 	var posts := [_poles(0.0, -1.0), _poles(0.0, 1.0)]
 	var stones: Array[ShaderMaterial] = []
 	var rng := RandomNumberGenerator.new()
@@ -47,8 +108,8 @@ func build(solo: bool, canyon: Canyon) -> void:
 		tint.a = 0.06 # centres sit about a quarter of a metre above the river
 		stones.append(Canyon.rock_material(false))
 		stones[i].set_shader_parameter("tint", tint)
-	for i in LANES.size():
-		var pair := _feature("gate", null, LANES[i], (i + 1) * SPACING)
+	for i in _lanes.size():
+		var pair := _feature("gate", null, _lanes[i], (i + 1) * SPACING)
 		for mesh in posts:
 			var post := MeshInstance3D.new()
 			post.mesh = mesh
@@ -164,12 +225,11 @@ func _wave(x: float, at: float) -> float:
 	return flow.sample(x, at).r * RiverFlow.SURFACE_SCALE * (1.0 - smoothstep(end - 20.0, end, at))
 
 
-## Aim along the gap between successive rock formations, looking ahead
-## far enough for the slower raft to change direction.
+## Aim along the generated slalom line, looking ahead far enough for the
+## slower raft to change direction.
 func auto_steer() -> float:
 	var progress := (distance + speed * (0.38 if kayak else 0.54)) / SPACING
-	var index := clampi(int(progress), 1, LANES.size() - 1)
-	var goal := lerpf(LANES[index - 1], LANES[index], smoothstep(0.0, 1.0, progress - index))
+	var goal := _lane_at(progress * SPACING)
 	return clampf((goal - craft.position.x) * 0.55, -1, 1)
 
 
@@ -197,6 +257,7 @@ func step(dt: float, steer: float, power: bool, brace: bool, canyon: Canyon) -> 
 	_update_features(canyon)
 	_check_passage(brace)
 	_float_hull(dt, brace)
+	_wake_step(dt, water.a)
 	craft.stroke(dt, power, brace, steer)
 
 
@@ -227,6 +288,46 @@ func _float_hull(dt: float, brace: bool) -> void:
 		p.initial_velocity_max = 2.2 + intensity * 3.6
 
 
+## Advance the wake crests the craft leaves on the water. A new crest is
+## dropped behind the hull each step, strongest when the paddler works hard
+## and the hull is moving fast. Existing crests ride the downstream current,
+## spread apart and fade, so the wake is a trailing plume rather than a
+## static mark. The crests are read by the water shader as a uniform array.
+func _wake_step(dt: float, current: float) -> void:
+	_wake_t += dt
+	# Drop a crest every couple of frames, scaled by how hard the craft is
+	# working the water. Bracing and idle drift leave a weaker wake.
+	var spawn := _wake_t > 0.03
+	_wake_t = 0.0 if spawn else _wake_t
+	if spawn:
+		var strength := clampf(0.25 + intensity * 0.9 + (speed - POOL_SPEED) * 0.05, 0.0, 1.0)
+		_wake.append(Vector4(craft.position.x, distance, strength, 0.0))
+	var keep: Array[Vector4] = []
+	for crest: Vector4 in _wake:
+		var age := crest.w + dt
+		# Ride the downstream current, spreading laterally with age.
+		var d := crest.y + (current + 1.5) * dt
+		var x := crest.x + randf_range(-0.06, 0.06) * dt * 2.0
+		var strength := crest.z * (1.0 - age / WAKE_LIFE)
+		if age < WAKE_LIFE and strength > 0.02:
+			keep.append(Vector4(x, d, strength, age))
+	_wake = keep
+
+
+## Wake crests as a shader-ready array: x, downstream distance, strength,
+## age for each active crest. Padded to a fixed size so the uniform is
+## stable across frames.
+func wake_crests() -> PackedVector4Array:
+	var out := PackedVector4Array()
+	out.resize(WAKE_MAX)
+	for i in WAKE_MAX:
+		if i < _wake.size():
+			out[i] = _wake[i]
+		else:
+			out[i] = Vector4(0.0, -1e9, 0.0, 0.0)
+	return out
+
+
 func _check_passage(brace: bool) -> void:
 	# Count one impact per rock, but slide along its face until clear.
 	for item in _features:
@@ -236,7 +337,7 @@ func _check_passage(brace: bool) -> void:
 		var dx: float = craft.position.x - item.x
 		if item.kind == "gate" and not item.done and dz <= 0:
 			item.done = true
-			var ok := absf(dx) <= GATE_RADIUS
+			var ok := absf(dx) <= _gate_radius
 			passed += int(ok)
 			gate.emit(ok)
 		elif item.kind == "rock":
@@ -276,9 +377,10 @@ func _update_features(canyon: Canyon) -> void:
 				item.detail = detail
 				node.mesh = Canyon.rock_shape(item.shape, detail)
 		elif item.kind == "gate":
-			# The buoys can sit on opposite sides of a standing wave.
+			# The buoys can sit on opposite sides of a standing wave. The
+			# kayak's narrower gate brings the two posts closer together.
 			for i in 2:
-				var dx := (2 * i - 1) * GATE_RADIUS
+				var dx := (2 * i - 1) * _gate_radius
 				var x: float = item.x + dx
 				var post := node.get_child(i) as MeshInstance3D
 				post.position = Vector3(dx, (_wave(x, item.at) + heave(x, item.at)) * _near(z), 0)

@@ -12,6 +12,11 @@ var spray := SpraySheet.new()
 var turbulence: ImageTexture
 var _mat := ShaderMaterial.new()
 var _tex: Array[ImageTexture] = []
+## Real whitewater reference textures: foam detail and water tint, baked from
+## reference photos by tools/make_water_tex.py. Sampled by the shader to add
+## real foam and river colour on top of the solved flow.
+var _foam_tex: Texture2D
+var _tint_tex: Texture2D
 var _sun := Vector3(-0.52, 0.62, -0.58).normalized()
 var _sun_color := Color("fff2dc")
 var _front := 0
@@ -20,6 +25,8 @@ var _reflection: SubViewport
 var _mirror: Camera3D
 var _lake: Mesh
 var _river: Mesh
+## Wake crests from the paddle craft, packed as x, downstream, strength, age.
+var _wake: PackedVector4Array = PackedVector4Array()
 
 
 func setup(waves: WaveField, banks: Texture2D) -> void:
@@ -88,6 +95,13 @@ func setup(waves: WaveField, banks: Texture2D) -> void:
 	img.bump_map_to_normal_map(4.0)
 	img.generate_mipmaps()
 	_mat.set_shader_parameter("ripples", ImageTexture.create_from_image(img))
+	# Real whitewater reference textures: foam detail and river tint, baked
+	# from reference photos. The PNGs import as CompressedTexture2D with
+	# mipmaps (set in the .import files), so the foam stays readable at distance.
+	_foam_tex = load("res://assets/water/foam.png") as Texture2D
+	_tint_tex = load("res://assets/water/tint.png") as Texture2D
+	_mat.set_shader_parameter("water_foam", _foam_tex)
+	_mat.set_shader_parameter("water_tint", _tint_tex)
 	_mat.set_shader_parameter("sun_dir", _sun)
 	_mat.set_shader_parameter("sun_color", _sun_color)
 
@@ -204,7 +218,8 @@ func _sync_reflection(camera: Camera3D) -> void:
 ## Push the current wave field, shader parameters and spray sheet to the
 ## water material every frame. The field textures are double-buffered: only
 ## uploaded when the solver advanced, so a paused frame costs no update.
-func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, camera: Camera3D, bank_frame: Vector4) -> void:
+## wake carries the paddle craft's wake crests (x, downstream, strength, age).
+func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_shadow: Vector4, camera: Camera3D, bank_frame: Vector4, wake: PackedVector4Array = PackedVector4Array()) -> void:
 	if waves.steps != _seen:
 		_seen = waves.steps
 		_front = 1 - _front ## swap the double-buffered field textures
@@ -217,6 +232,7 @@ func sync(waves: WaveField, travel: float, clock: float, shadow: Vector4, boat_s
 	_mat.set_shader_parameter("travel", travel)
 	_mat.set_shader_parameter("clock", clock)
 	_mat.set_shader_parameter("bank_frame", bank_frame)
+	_mat.set_shader_parameter("wake_crests", wake)
 	spray.material_override.set_shader_parameter("clock", clock)
 	spray.draw_sheet()
 	_mat.set_shader_parameter("rider_shadow", shadow)

@@ -24,6 +24,13 @@ uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disab
 uniform sampler2D ripples : filter_linear_mipmap, repeat_enable;
 uniform sampler2D turbulence : filter_linear_mipmap, repeat_enable;
 uniform sampler2D lake_view : filter_linear, repeat_disable;
+// Real whitewater reference textures baked from photos: foam detail and
+// river colour tint, sampled to make the solved flow look like real water.
+uniform sampler2D water_foam : filter_linear_mipmap, repeat_enable;
+uniform sampler2D water_tint : filter_linear_mipmap, repeat_enable;
+// Wake crests left by the paddle craft: x, downstream, strength, age.
+// No default value: uniform arrays cannot be initialized in the shader.
+uniform vec4 wake_crests[10];
 uniform bool reflect_scene = false;
 uniform float phase = 0.0;
 uniform float crest_scale = 1.0;
@@ -74,6 +81,26 @@ float heave(vec2 p) {
 	return n + 0.4 * n * n - 0.07;
 }
 
+// Bow wave and trough the paddle craft's wake pushes into the surface.
+// Mirrors wake_strength() but returns a height: a crest ahead of the hull,
+// a trough just behind it, fading downstream.
+float wake_height(vec2 p) {
+	float total = 0.0;
+	for (int i = 0; i < 10; i++) {
+		vec4 crest = wake_crests[i];
+		if (crest.z <= 0.0) continue;
+		float dx = p.x - crest.x;
+		float dz = p.y - crest.y;
+		float spread = 0.35 + 0.9 * crest.w;
+		float dist = abs(dx) - spread * abs(dz) * 0.5 - 0.3;
+		float k = (1.0 - smoothstep(0.0, 1.4, dist))
+			* (1.0 - smoothstep(0.0, 4.0, abs(dz))) * crest.z;
+		// Crest just ahead (negative dz), trough behind (positive dz).
+		total += k * (0.22 * cos(dz * 1.6) - 0.06);
+	}
+	return total;
+}
+
 // River level and half width, one texel per metre.
 vec2 channel(float downstream) {
 	float at = clamp(downstream - rapid_first, 0.0, float(textureSize(rapid_channel, 0).x) - 1.001);
@@ -104,6 +131,9 @@ void vertex() {
 			* smoothstep(12.0, 30.0, downstream) * weight;
 		vec2 here = vec2(p.x, downstream);
 		float wave = sample_flow.r * weight * rapid_height_scale + surge * heave(here);
+		// The craft's wake lifts the surface into a bow wave and drops a
+		// trough behind the hull, so the paddler sees its own disturbance.
+		wave += wake_height(here) * weight * 0.5;
 		v_river = vec3(p.x, -downstream, mix(5.0, sample_flow.g, solved));
 		v_shore = section.y - abs(p.x);
 		v_current = vec2(sample_flow.b, -sample_flow.a) * solved;
@@ -185,6 +215,27 @@ void vertex() {
 	}
 }
 
+// Wake left by the paddle craft in the rapids. Sums the crests the craft
+// dropped behind it, advected downstream and faded by age. Returns a
+// strength in 0..1 used to add foam and a bow wave on the water.
+float wake_strength(vec2 w) {
+	float total = 0.0;
+	for (int i = 0; i < 10; i++) {
+		vec4 crest = wake_crests[i];
+		// Crests with no strength (offscreen sentinel) contribute nothing.
+		if (crest.z <= 0.0) continue;
+		float dx = w.x - crest.x;
+		float dz = w.y - crest.y;
+		// The wake spreads into a V behind the craft as it ages.
+		float spread = 0.35 + 0.9 * crest.w;
+		float dist = abs(dx) - spread * abs(dz) * 0.5 - 0.3;
+		float k = (1.0 - smoothstep(0.0, 1.4, dist))
+			* (1.0 - smoothstep(0.0, 4.0, abs(dz))) * crest.z;
+		total += k;
+	}
+	return clamp(total, 0.0, 1.0);
+}
+
 // Narrow curling lips, a turbulent propeller track and older foam torn into
 // streaks by the flow. R = trapped air, G = white bubbles, B = crest.
 vec3 whitewater(vec2 w) {
@@ -197,6 +248,9 @@ vec3 whitewater(vec2 w) {
 	float wash = texture(turbulence, flow * vec2(0.21, 0.085) + vec2(t, -t)).r;
 	float threads = texture(turbulence, flow * vec2(0.85, 0.19) - vec2(t, 3.0*t)).r;
 	float grain = texture(turbulence, w * 1.36 + swirl * 0.09 + vec2(t, -4.0*t)).r;
+	// Real whitewater foam detail, advected with the flow so the bubbles
+	// travel downstream instead of sitting still on the surface.
+	float real_foam = texture(water_foam, w * vec2(0.16, 0.09) - vec2(t * 1.2, 2.0 * t)).r;
 	float churn = (wash - 0.5) * 0.95 + (threads - 0.5) * 0.61;
 	if (rapids) {
 		// Sample breaking water per pixel, so white drops show from far upstream.
@@ -209,12 +263,17 @@ vec3 whitewater(vec2 w) {
 		vec2 drift = v_current * (10.0 * TAU / 80.0);
 		float bubbles = mix(texture(turbulence, (flow - drift * phase_a) * 0.84).r,
 			texture(turbulence, (flow - drift * phase_b) * 0.84).r, abs(2.0 * phase_a - 1.0));
+		// The craft's wake adds a plume of foam directly behind the hull.
+		float wake = wake_strength(w);
 		float behind = v_pos.z - rider_shadow.y;
 		float gap = abs(v_pos.x - rider_shadow.x) - rider_shadow.z * 0.68 - 0.19 * behind;
 		float trail = (1.0 - smoothstep(0.0, 0.62, abs(gap + churn * 0.7)))
 			* smoothstep(-0.9, 0.3, behind) * (1.0 - smoothstep(1.0, 6.5, behind));
-		float breakup = (bubbles - 0.5) * 1.35 + (grain - 0.5) * 0.7 + churn * 0.58;
-		float air = clamp(broken * (0.59 + breakup) + 0.72 * trail, 0.0, 1.0);
+		// Blend the real foam detail into the breaking-water sample so the
+		// solved flow picks up real bubble structure on top of its own.
+		float breakup = (bubbles - 0.5) * 1.35 + (grain - 0.5) * 0.7 + churn * 0.58
+			+ real_foam * 0.5;
+		float air = clamp(broken * (0.59 + breakup) + 0.72 * trail + wake * 0.6, 0.0, 1.0);
 		float froth = smoothstep(0.27, 0.80, air + breakup * 0.36) * smoothstep(0.03, 0.23, air);
 		return vec3(air, froth, broken);
 	}
@@ -224,7 +283,7 @@ vec3 whitewater(vec2 w) {
 	float jet = (1.0 - smoothstep(0.18, 1.2, abs(flow.x + 0.46 * churn) / width))
 		* (1.0 - smoothstep(1.0, 22.0, aft)) * stern;
 	float air = clamp(max(v_foam, jet * 0.93) + ridge * 0.58, 0.0, 1.0);
-	float froth = air + churn + 0.91 * (grain - 0.5);
+	float froth = air + churn + 0.91 * (grain - 0.5) + real_foam * 0.4;
 	float white = smoothstep(0.18, 0.68, froth) * smoothstep(0.01, 0.28, air);
 	return vec3(air, white, ridge);
 }
@@ -345,6 +404,11 @@ vec3 lake_water(vec2 w, float dist, float shore, mat4 view_projection, vec2 scre
 	// Deeper blue in the troughs, with light passing through thin wave lips.
 	vec3 body = mix(vec3(0.012, 0.17, 0.30), vec3(0.018, 0.47, 0.56), 0.56 * crest + 0.44 * sun);
 	body += vec3(0.05, 0.27, 0.21) * crest * crest * (1.0 - sun);
+	// Tint the water toward the real river colour baked from reference
+	// photos, so the solved flow reads as a real river rather than flat blue.
+	vec3 tint = texture(water_tint, w * vec2(0.04, 0.03) + vec2(0.0, time)).rgb;
+	tint = mix(tint, vec3(0.03, 0.30, 0.45), 0.5);
+	body = mix(body, body * (0.5 + 0.5 * tint), 0.35);
 	float shallow = 1.0 - smoothstep(0.25, 12.0, shore);
 	if (rapids) shallow = max(shallow, 0.76 * (1.0 - smoothstep(0.3, 1.75, v_river.z)));
 	body = mix(body, shallows(w, eye, n, shore, time), shallow);

@@ -844,7 +844,7 @@ func _show_race(dt: float) -> void:
 	_wake_light.position = _river_frame.transform * (pos + Vector3(0, 2, 1))
 	var shadow := Vector4(pos.x, pos.z, 0.72 if rapids.kayak else 1.58, 0.6)
 	water.align_rapids(canyon)
-	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, canyon.bank_frame())
+	water.sync(waves, travel, clock, shadow, Vector4(0, 0, 1, 0), _camera, canyon.bank_frame(), rapids.wake_crests())
 	if phase == Phase.PLAYING:
 		sfx.loops(0, rapids.intensity)
 		var info := "%d m left  %d m down  %.1f s  %d/%d" % [ceili(Rapids.LENGTH - distance), maxi(0, roundi(rapids.flow.level(distance) - rapids.flow.level(Rapids.LENGTH))), rapids.elapsed, rapids.passed, Rapids.LANES.size()]

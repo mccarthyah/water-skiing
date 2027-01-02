@@ -10,7 +10,7 @@ between styles without restarting the run and saves your choice locally.
 | --- | --- |
 | Cartoon (default) | The original bright colours, cellular foam and glints |
 | Cel-shaded | Bold blue bands, white arcs and outlined foam |
-| Realistic | An alpine lake with forested banks, mountain reflections, wind ripples and sunlit shallows |
+| Realistic | An alpine lake with forested banks, mountain reflections, wind ripples and sunlit shallows, tinted with real whitewater foam and river colour |
 | Bioluminescent | Moonlit lake, glowing wakes and luminous course markers |
 
 **Play:** https://mccarthyah.github.io/water-skiing/ (published on every push to
@@ -39,17 +39,28 @@ to the inflatable, so the rider holds both side grips throughout the ride.
 
 ### Whitewater
 
-Choose **Whitewater** from the main menu. Both races follow the same bends.
-The raft rolls less and takes longer to turn. The kayak accelerates to a
-higher speed and turns quickly. Both craft launch at 3.6 m/s. Without paddling,
-the current carries you at up to 6 m/s and is fastest down the drops. Look for slower water behind rocks
-and faster streams along their sides. Brace to slow down, reduce sideways
-drift and soften collisions.
+Choose **Whitewater** from the main menu. Both races follow the same baked
+river, but each run generates a different slalom line: the gates swing left
+and right down the canyon like a real course, avoiding the boulders, so every
+race takes a fresh route. The raft rolls less and takes longer to turn. The
+kayak accelerates to a higher speed and turns quickly. Both craft launch at
+3.6 m/s. Without paddling, the current carries you at up to 6 m/s and is
+fastest down the drops. Look for slower water behind rocks and faster streams
+along their sides. Brace to slow down, reduce sideways drift and soften
+collisions.
 
-Pass between each pair of flags for 100 points. Consecutive gates raise
-the multiplier up to 5×. Hitting a rock or missing a gate resets it.
+Kayak gates are narrower than the raft's, so the solo paddler threads a
+tighter line through the same flags. Pass between each pair of flags for 100
+points. Consecutive gates raise the multiplier up to 5×. Hitting a rock or
+missing a gate resets it. The paddle craft also leave a wake: a plume of foam
+and a bow wave that the water shader carries downstream behind the hull.
 Finish under the checkered banner to earn 25 points per second under two
 minutes. You can still finish after two minutes. Each craft has its own record.
+
+The water is rendered from the solved flow field and tinted with real
+whitewater reference photos (foam detail and river colour baked by
+`tools/make_water_tex.py`), so the rapids read as real churning water rather
+than a flat blue surface.
 
 ## Controls
 
