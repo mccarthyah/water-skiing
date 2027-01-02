@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1056" height="96" viewBox="0 0 528 48">
+  <g fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Gamepad, speaker and mute -->
+    <path d="M9 16Q11 10 18 12L22 14H26L30 12Q37 10 39 16L43 32Q43 41 36 37L30 30H18L12 37Q5 41 5 32ZM12 22H20M16 18V26"/>
+    <circle cx="31" cy="24" r="2.2" fill="white" stroke="none"/><circle cx="35" cy="19" r="2.2" fill="white" stroke="none"/>
+    <g transform="translate(48)">
+      <path d="M6 18H13L24 9V39L13 30H6Z" fill="white"/>
+      <path d="M30 17Q37 24 30 31M36 11Q49 24 36 37"/>
+    </g>
+    <g transform="translate(96)">
+      <path d="M6 18H13L24 9V39L13 30H6Z" fill="white"/>
+      <path d="M31 18L42 30M42 18L31 30"/>
+    </g>
+    <!-- Water styles -->
+    <g transform="translate(144)">
+      <path d="M5 30Q15 30 18 18Q24 4 40 14Q27 12 30 23Q33 30 42 27M5 37Q13 41 22 36Q26 33 31 36Q38 39 43 35M12 12L10 9M19 8L20 5"/>
+    </g>
+    <g transform="translate(192)">
+      <path d="M4 35L14 24L23 31L34 21L45 30M8 24L18 12L26 19L42 8"/>
+      <path d="M8 40L16 34L24 40L34 31L42 38"/>
+    </g>
+    <g transform="translate(240)">
+      <path d="M5 29L16 11L26 26L32 18L43 29H5ZM8 35H40M15 41H32"/>
+      <circle cx="34" cy="9" r="4" fill="white" stroke="none"/>
+    </g>
+    <g transform="translate(288)">
+      <path d="M22 6A16 16 0 1 0 41 26Q20 30 22 6Z"/>
+      <path d="M34 6V17M28.5 11.5H39.5" stroke-width="3"/>
+    </g>
+    <!-- Play, pause, trophy, home -->
+    <g transform="translate(336)" fill="white">
+      <path d="M15 10L37 24L15 38Z"/>
+    </g>
+    <g transform="translate(384)" fill="white" stroke="none">
+      <rect x="12" y="9" width="9" height="30" rx="2"/><rect x="27" y="9" width="9" height="30" rx="2"/>
+    </g>
+    <g transform="translate(432)">
+      <path d="M13 8H35Q35 29 24 29Q13 29 13 8Z" fill="white"/>
+      <path d="M12 11H5Q5 23 17 23M36 11H43Q43 23 31 23M24 28V39M15 40H33"/>
+    </g>
+    <g transform="translate(480)">
+      <path d="M5 23L24 7L43 23M10 20V40H20V28H28V40H38V20"/>
+    </g>
+  </g>
+</svg>
